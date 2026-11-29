@@ -1,0 +1,202 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createInitialState, previewUsers, SALES_DEMO_JOURNEYS } from '../data/fixtures'
+import { CHECKLIST, CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
+import {
+  canSignOff, currentPhase, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
+} from '../lib/rules'
+import { ArchitectureError, LocalArchitectureService } from '../services/architectureService'
+import type { Project } from '../types'
+
+const [nikhil, shreya, farhan, leena] = previewUsers
+const service = new LocalArchitectureService()
+const project = async (journeyId: string) => (await service.getState()).projects.find(item => item.journeyId === journeyId)!
+const estimate = async (journeyId: string) => (await service.getState()).estimates.find(item => item.journeyId === journeyId)!
+const refused = async (work: Promise<unknown>, message: RegExp) => {
+  await expect(work).rejects.toBeInstanceOf(ArchitectureError)
+  await expect(work).rejects.toThrow(message)
+}
+
+beforeEach(() => localStorage.clear())
+
+describe('the master process flow', () => {
+  it('has the 14 stages and 4 approval checkpoints of the Architecture CRM page, in order', () => {
+    expect(PHASES.map(phase => phase.label)).toEqual([
+      'Stage 1', 'Stage 2', 'Stage 3', 'Stage 4', 'Stage 5', 'Stage 6', 'Checkpoint 1', 'Stage 7', 'Stage 8', 'Checkpoint 2',
+      'Stage 9', 'Stage 10', 'Checkpoint 3', 'Stage 11', 'Stage 12', 'Stage 13', 'Checkpoint 4', 'Stage 14',
+    ])
+    expect(STEPS.map(step => step.code)).toEqual(['1', '2', '3A', '3B', '4', '5', '6', '7A', '7B', '8', '9', '10', '11', '12', '13', '14'])
+    expect(PHASES.find(phase => phase.id === 'p3')!.team).toBe('Legal Team · Contractor / Technical Consultants')
+  })
+
+  it('keeps every requirement checklist item from the document (sections A–I)', () => {
+    expect(CHECKLIST.map(section => [section.id, section.items.length])).toEqual([
+      ['A', 8], ['B', 14], ['C', 10], ['D', 24], ['E', 12], ['F', 9], ['G', 13], ['H', 17], ['I', 12],
+    ])
+    expect(new Set(CHECKLIST_ITEMS.map(item => item.key)).size).toBe(CHECKLIST_ITEMS.length)
+  })
+})
+
+describe('Architecture demo data', () => {
+  const state = createInitialState()
+
+  it('continues the Sales demo journeys from Interested on', () => {
+    const ids = [...state.estimates.map(item => item.journeyId), ...state.projects.map(item => item.journeyId)]
+    for (const journeyId of SALES_DEMO_JOURNEYS) expect(ids).toContain(journeyId)
+    const byId = Object.fromEntries(state.estimates.map(item => [item.journeyId, item]))
+    expect(estimateStatus(byId['KX-2026-000212'])).toBe('Requirement call')
+    expect(estimateStatus(byId['KX-2026-000215'])).toBe('Requirement call')
+    expect(byId['KX-2026-000205'].quotation).toMatchObject({ number: 'QT-000205', amount: 1_85_00_000 })
+    expect(estimateStatus(byId['KX-2026-000209'])).toBe('Under negotiation')
+    expect(estimateStatus(byId['KX-2026-000201'])).toBe('Token awaited')
+    const gurleen = state.projects.find(item => item.journeyId === 'KX-2026-000196')!
+    expect(gurleen.handover).toMatchObject({ reference: 'KX-SH-2026-000196', owner: 'Ishaan Bhatia', quotation: { number: 'QT-000196', amount: 2_45_00_000 }, token: { amount: 2_00_000 } })
+    // The website's Client Portal shows Gurleen's project KX-PR-2026-000196 in design, after the soil test.
+    expect(gurleen.reference).toBe('KX-PR-2026-000196')
+    expect(currentPhase(gurleen)!.id).toBe('p5')
+    expect(gurleen.steps.s3b!.data.soilReport).toBe('Soil_Test_Report.pdf')
+  })
+
+  it('has a project at every part of the flow, with consistent dates', () => {
+    const at = Object.fromEntries(state.projects.map(item => [item.journeyId, currentPhase(item)?.id ?? 'handed']))
+    expect(at).toMatchObject({
+      'KX-2026-000190': 'p1', 'KX-2026-000184': 'p2', 'KX-2026-000178': 'p3', 'KX-2026-000196': 'p5', 'KX-2026-000171': 'cp1', 'KX-2026-000165': 'p7',
+      'KX-2026-000161': 'cp2', 'KX-2026-000158': 'cp3', 'KX-2026-000152': 'p12', 'KX-2026-000147': 'p14', 'KX-2026-000139': 'handed',
+    })
+    for (const item of state.projects) {
+      const done = PHASES.flatMap(phase => phase.checkpoint ? [item.checkpoints[phase.checkpoint]?.signedOff?.at] : phase.steps.map(step => item.steps[step]?.completedAt)).filter(Boolean) as string[]
+      expect(done).toEqual([...done].sort())
+      expect(done.every(time => time >= item.receivedAt && time <= '2026-11-16T04:30:00.000Z')).toBe(true)
+      expect(item.reference).toMatch(/^KX-PR-2026-\d{6}$/)
+    }
+  })
+})
+
+describe('visibility', () => {
+  const state = createInitialState()
+  it('shows architects their own work, the Team Lead the team and the Head everything', () => {
+    const count = (user: typeof nikhil) => { const work = visibleWork(state, user, previewUsers); return [work.estimates.length, work.projects.length] }
+    expect(count(nikhil)).toEqual([5, 5])
+    expect(count(shreya)).toEqual([0, 4])
+    expect(count(farhan)).toEqual([5, 11])
+    expect(count(leena)).toEqual([5, 11])
+  })
+
+  it('refuses a project outside the user’s scope', async () => {
+    await refused(service.addComment('KX-2026-000190', 'Hello there', nikhil), /Project not found/)
+  })
+})
+
+describe('estimates', () => {
+  it('needs the requirement call before the quotation, then the number, amount and attachment', async () => {
+    await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 2_30_00_000, fileName: 'QT.pdf', notes: '' }, nikhil), /more details/)
+    await service.recordRequirementCall('KX-2026-000212', 'Two floors, four bedrooms, modern elevation.', nikhil)
+    await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 0, fileName: '', notes: '' }, nikhil), /more details/)
+    await service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 2_30_00_000, fileName: 'QT-000212.pdf', notes: 'Standard package' }, nikhil)
+    expect(estimateStatus(await estimate('KX-2026-000212'))).toBe('With Sales to share')
+    await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-2', amount: 1, fileName: 'x.pdf', notes: '' }, nikhil), /already uploaded/)
+  })
+})
+
+describe('stages', () => {
+  it('opens a stage only after the ones before it, and freezes it once done', async () => {
+    // Simran Dhillon (178): stage 3 with 3A done, 3B open.
+    await refused(service.completeStep('KX-2026-000178', 's4', {}, nikhil), /opens after Stage 3/)
+    await refused(service.saveStep('KX-2026-000178', 's3a', {}, nikhil), /done and frozen/)
+    await refused(service.completeStep('KX-2026-000178', 's3b', { consultant: 'Geo-Tech Labs' }, nikhil), /needs a few more details/)
+    const report = { consultant: 'Geo-Tech Labs', soilReport: 'soil.pdf', survey: 'survey.pdf', result: 'Issues found' }
+    await refused(service.completeStep('KX-2026-000178', 's3b', report, nikhil), /found issues/)
+    await service.completeStep('KX-2026-000178', 's3b', { ...report, result: 'Clear' }, nikhil)
+    expect(currentPhase(await project('KX-2026-000178'))!.id).toBe('p4')
+  })
+
+  it('needs the required checklist items for stage 2', async () => {
+    const tarun = await project('KX-2026-000184')
+    expect(requirementsMissing(tarun.requirements).length).toBeGreaterThan(0)
+    await refused(service.completeStep('KX-2026-000184', 's2', {}, shreya), /Stage 2 needs/)
+    const answers = { ...tarun.requirements }
+    for (const item of CHECKLIST_ITEMS.filter(entry => entry.required)) answers[item.key] ||= item.example ?? item.options![0]
+    await service.completeRequirements('KX-2026-000184', answers, shreya)
+    expect(currentPhase(await project('KX-2026-000184'))!.id).toBe('p3')
+  })
+
+  it('needs a customer discussion at stage 6', async () => {
+    const state = createInitialState()
+    const p = state.projects.find(item => item.journeyId === 'KX-2026-000196')!
+    p.steps.s5 = { data: p.steps.s5!.data, completedAt: '2026-11-15T10:00:00.000Z', completedBy: 'Nikhil Bose' }
+    localStorage.setItem('kennix.architecture.state.v1', JSON.stringify(state))
+    const data = { chosen: 'Design A', revision: 'rev1.pdf', agreed: 'Bigger kitchen' }
+    await refused(service.completeStep('KX-2026-000196', 's6', data, nikhil), /needs a few more details/)
+    await service.addDiscussion('KX-2026-000196', { preferred: 'Design A', changes: 'Prefers the courtyard plan with a bigger kitchen.' }, nikhil)
+    await service.completeStep('KX-2026-000196', 's6', data, nikhil)
+    expect(currentPhase(await project('KX-2026-000196'))!.id).toBe('cp1')
+  })
+})
+
+describe('approval checkpoints', () => {
+  it('lets a Team Lead sign off an architect’s checkpoint, never the architect', async () => {
+    // Arvind Saini (161, Nikhil): checkpoint 2 requested.
+    await refused(service.signOff('KX-2026-000161', 'cp2', '', nikhil), /can’t sign off your own/)
+    await service.signOff('KX-2026-000161', 'cp2', 'Looks right', farhan)
+    expect(currentPhase(await project('KX-2026-000161'))!.id).toBe('p9')
+  })
+
+  it('needs the Head for a Team Lead’s own project', async () => {
+    // Ankit Mittal (171) is Farhan's own project.
+    const ankit = await project('KX-2026-000171')
+    expect(signOffBy(ankit, 'cp1', previewUsers)).toBe('head')
+    expect(canSignOff(farhan, ankit, 'cp1', previewUsers)).toBe(false)
+    await refused(service.signOff('KX-2026-000171', 'cp1', '', farhan), /can’t sign off your own/)
+    await service.signOff('KX-2026-000171', 'cp1', '', leena)
+    expect(currentPhase(await project('KX-2026-000171'))!.id).toBe('p7')
+  })
+
+  it('needs the Head when the final quotation is more than 20% from the rough one', async () => {
+    // Rohit Bhalla (158): final quotation 23.9% above the rough quotation.
+    const rohit = await project('KX-2026-000158')
+    expect(quotationVariance(rohit)).toMatchObject({ outside: true, percent: 23.9 })
+    await refused(service.signOff('KX-2026-000158', 'cp3', '', farhan), /Only the Head of Architecture/)
+    await service.sendBack('KX-2026-000158', 'cp3', 'Show the customer the basement cost separately.', leena)
+    const back = await project('KX-2026-000158')
+    expect(back.checkpoints.cp3!.requested).toBeUndefined()
+    expect(stageLabel(back)).toBe('Checkpoint 3 · to request')
+    await service.requestSignOff('KX-2026-000158', 'cp3', 'Basement shown separately', shreya)
+    await service.signOff('KX-2026-000158', 'cp3', 'Approved with the basement', leena)
+    expect(currentPhase(await project('KX-2026-000158'))!.id).toBe('p11')
+  })
+
+  it('needs the customer’s approval before checkpoint 1 or 3 can be requested', async () => {
+    const state = createInitialState()
+    const p = state.projects.find(item => item.journeyId === 'KX-2026-000171')!
+    p.checkpoints.cp1 = { returns: [] }
+    localStorage.setItem('kennix.architecture.state.v1', JSON.stringify(state))
+    await refused(service.requestSignOff('KX-2026-000171', 'cp1', '', farhan), /Not ready/)
+    await service.recordCustomerApproval('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'In person', notes: 'Design B rev 3' }, farhan)
+    await service.requestSignOff('KX-2026-000171', 'cp1', '', farhan)
+    expect((await project('KX-2026-000171')).checkpoints.cp1!.requested).toBeTruthy()
+  })
+})
+
+describe('initial payment (stage 12)', () => {
+  it('is 20% of the final quotation, 10% frozen and 10% construction, with the token counted', async () => {
+    // Kavita Chawla (152): final ₹2.31 Cr, token ₹2 L, ₹20 L received.
+    const kavita = await project('KX-2026-000152')
+    const summary = paymentSummary(kavita)
+    expect(summary).toMatchObject({ quotation: 2_31_00_000, due: 46_20_000, frozen: 23_10_000, construction: 23_10_000, token: 2_00_000, paid: 20_00_000, balance: 24_20_000 })
+    expect(summary.frozenPaid).toBe(22_00_000)
+    await refused(service.recordPayment('KX-2026-000152', { amount: 30_00_000, reference: 'X', paidAt: '2026-11-15T06:00:00.000Z' }, nikhil), /more than/)
+    await service.recordPayment('KX-2026-000152', { amount: 24_20_000, reference: 'NEFT-1', paidAt: '2026-11-15T06:00:00.000Z' }, nikhil)
+    const paid: Project = await project('KX-2026-000152')
+    expect(paymentSummary(paid).balance).toBe(0)
+    expect(currentPhase(paid)!.id).toBe('p13')
+  })
+})
+
+describe('handover to Project Management', () => {
+  it('makes the project read-only once stage 14 is done', async () => {
+    await service.completeStep('KX-2026-000147', 's14', { meetingAt: '2026-11-16T05:00:00.000Z', projectManager: 'Rajat Khurana', contractor: 'Shivalik Builders' }, farhan)
+    const devinder = await project('KX-2026-000147')
+    expect(devinder.handedOver).toMatchObject({ projectManager: 'Rajat Khurana' })
+    expect(currentPhase(devinder)).toBeNull()
+    await refused(service.addComment('KX-2026-000147', 'One more thing', farhan), /read-only/)
+  })
+})
