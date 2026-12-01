@@ -1,6 +1,9 @@
 # Kennix Architecture & CRM
 
-React/TypeScript preview of the KENNIX Architecture portal: the stage after Sales. Built from the "Architecture CRM page" document (2026-11-29): the KENNIX master process flow and the Architecture team's customer requirement checklist. It runs on its own sample data in `localStorage`; a `LocalArchitectureService` sits in front of it so the backend can replace it later, as in the Telesales portal.
+React/TypeScript preview of the KENNIX Architecture portal: the stage after Sales. Built from the "Architecture CRM page" document (2026-11-29): the KENNIX master process flow and the Architecture team's customer requirement checklist. It runs in one of two modes:
+
+- **API mode** (`VITE_DATA_MODE=api`, with `VITE_API_URL` pointing at the backend's `/api/v1`): `ApiArchitectureService` uses the KENNIX backend (`kennix-rs/kennix-backend`, `/architecture/`), which enforces the same rules with the same messages and answers in this portal's own shapes. Sign-in uses real accounts (JWT; Architecture members only); the clock is the real time. An estimate's Sales side (stage, quotation, sharing, closing) is the Sales lead itself, so the quotation uploaded here is the one Sales shares; Sales' Interested and Payment Received open the estimate and the project.
+- **Preview** (the default): `LocalArchitectureService` keeps its own sample data in `localStorage`, on a demo clock that starts Mon 16 Nov 2026, 10:00 IST.
 
 ## Preview logins
 
@@ -43,6 +46,8 @@ Architects see their own estimates and projects, the Team Lead their team's, the
 The estimates continue the Sales demo: Shalini Verma (212) and Harsh Vardhan (215) are Interested with the requirement call fixed, Ritu Bansal (205) and Kunal Ahuja (209) are Under Negotiation, Manav Sethi (201) is Closed awaiting the token. Gurleen Kaur (196), the Sales demo's Payment Received journey, is at stage 5 (designs), as the website's Client Portal shows. Ten earlier journeys (139–190) exist only in this demo, one at each part of the flow; Ankit Mittal (171, the Team Lead's own) and Rohit Bhalla (158, final quotation +23.9%) wait for the Head's sign-off. The preview clock starts at Monday 16 Nov 2026, 10:00 IST. Saved data uses `kennix.architecture.state.v2`. Uploads keep the file name only.
 
 ## Run and check
+
+API mode against a local backend: `VITE_DATA_MODE=api npm run dev -- --port 5179` (the backend's development CORS allows port 5179).
 
 ```bash
 npm install

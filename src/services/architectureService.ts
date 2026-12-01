@@ -11,29 +11,13 @@ import {
 import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
+import { ApiArchitectureService, type PaymentInput, type QuotationInput } from './apiArchitectureService'
+import { ArchitectureError } from './errors'
 
 export const STORAGE_KEY = 'kennix.architecture.state.v2'
 
-export class ArchitectureError extends Error {
-  missing?: string[]
-  constructor(message: string, missing?: string[]) {
-    super(message)
-    this.missing = missing
-  }
-}
-
-export interface QuotationInput {
-  number: string
-  amount: number
-  fileName: string
-  notes: string
-}
-
-export interface PaymentInput {
-  amount: number
-  reference: string
-  paidAt: string
-}
+export { ArchitectureError }
+export type { PaymentInput, QuotationInput }
 
 export class LocalArchitectureService {
   private read(): ArchitectureState {
@@ -325,4 +309,9 @@ function clean(data: Record<string, string>) {
   return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, (value ?? '').trim()]))
 }
 
-export const architectureService = new LocalArchitectureService()
+/** `VITE_DATA_MODE=api` uses the KENNIX backend; anything else keeps the browser preview. */
+export const DATA_MODE: 'local' | 'api' = import.meta.env.VITE_DATA_MODE === 'api' ? 'api' : 'local'
+
+export type ArchitectureService = Pick<LocalArchitectureService, keyof LocalArchitectureService>
+
+export const architectureService: ArchitectureService = DATA_MODE === 'api' ? new ApiArchitectureService() : new LocalArchitectureService()
