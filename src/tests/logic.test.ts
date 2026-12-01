@@ -238,3 +238,11 @@ describe('handover to Project Management', () => {
     await refused(service.addComment('KX-2026-000147', 'One more thing', farhan), /read-only/)
   })
 })
+
+describe('stage 14 project manager', () => {
+  it('must be one of the Project Management team’s project managers', async () => {
+    const data = { meetingAt: '2026-11-16T05:00:00.000Z', projectManager: 'Somebody Else', contractor: 'Shivalik Builders' }
+    await expect(service.completeStep('KX-2026-000147', 's14', data, farhan)).rejects.toMatchObject({ missing: ['Project manager (a Project Management team member)'] })
+    expect(await service.listProjectManagers()).toEqual(['Rajat Khurana', 'Sahil Grover'])
+  })
+})
