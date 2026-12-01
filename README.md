@@ -15,7 +15,7 @@ Architects see their own estimates and projects, the Team Lead their team's, the
 
 ## Workflow
 
-- **Estimates (before the token):** when Sales marks a customer *Interested*, the journey shows here with the Sales summary (package on top). The architect records the requirement call with the customer and Sales, then uploads the rough quotation as an attachment: the actual price may vary ±20%. Sales shares it on WhatsApp (*Under Negotiation*), closes the deal and collects the token.
+- **Estimates (before the token):** when Sales marks a customer *Interested*, the journey shows here with the Sales summary (package on top). On the requirement call with the customer and Sales, the architect opens **Client Requirement** from the client page and fills in the full checklist (sections A–I, Sales' answers prefilled; a draft can be saved). Submitting it marks the call done and keeps the answers on the client page. Then the architect uploads the rough quotation as an attachment: the actual price may vary ±20%. Sales shares it on WhatsApp (*Under Negotiation*), closes the deal and collects the token.
 - **Projects (after the token):** Sales' *Payment Received* hands the journey over as project `KX-PR-<year>-<number>` (the reference the customer sees in the Client Portal). It follows the master process flow:
   1. Sales to Architecture & CRM handover (handover call, commitments)
   2. Detailed customer requirement gathering: the checklist, sections A–I (basic details, land, family and lifestyle, building and floors, elevation style, Vastu, parking and external, electrical/plumbing/smart home, budget and materials). What Sales recorded is filled in; the items marked * are needed to finish the stage.
@@ -40,7 +40,7 @@ Architects see their own estimates and projects, the Team Lead their team's, the
 
 ## Sample data
 
-The estimates continue the Sales demo: Shalini Verma (212) and Harsh Vardhan (215) are Interested with the requirement call fixed, Ritu Bansal (205) and Kunal Ahuja (209) are Under Negotiation, Manav Sethi (201) is Closed awaiting the token. Gurleen Kaur (196), the Sales demo's Payment Received journey, is at stage 5 (designs), as the website's Client Portal shows. Ten earlier journeys (139–190) exist only in this demo, one at each part of the flow; Ankit Mittal (171, the Team Lead's own) and Rohit Bhalla (158, final quotation +23.9%) wait for the Head's sign-off. The preview clock starts at Monday 16 Nov 2026, 10:00 IST. Saved data uses `kennix.architecture.state.v1`. Uploads keep the file name only.
+The estimates continue the Sales demo: Shalini Verma (212) and Harsh Vardhan (215) are Interested with the requirement call fixed, Ritu Bansal (205) and Kunal Ahuja (209) are Under Negotiation, Manav Sethi (201) is Closed awaiting the token. Gurleen Kaur (196), the Sales demo's Payment Received journey, is at stage 5 (designs), as the website's Client Portal shows. Ten earlier journeys (139–190) exist only in this demo, one at each part of the flow; Ankit Mittal (171, the Team Lead's own) and Rohit Bhalla (158, final quotation +23.9%) wait for the Head's sign-off. The preview clock starts at Monday 16 Nov 2026, 10:00 IST. Saved data uses `kennix.architecture.state.v2`. Uploads keep the file name only.
 
 ## Run and check
 

@@ -21,7 +21,7 @@ export function EstimatesPage() {
   const rows = estimates.filter(view.test)
   const ownerName = (id: string) => users.find(item => item.id === id)?.name ?? id
   return <>
-    <PageHeader eyebrow="Before the token" title="Estimates" description="Customers Sales marked interested. Take the requirements on a call with the customer and Sales, then upload the rough quotation: the actual price may vary ±20%. Sales shares it and negotiates; once the token is paid the journey becomes a project here."/>
+    <PageHeader eyebrow="Before the token" title="Estimates" description="Customers Sales marked interested. On the requirement call with the customer and Sales, fill in the Client Requirement (checklist A–I), then upload the rough quotation: the actual price may vary ±20%. Sales shares it and negotiates; once the token is paid the journey becomes a project here."/>
     <div className="tabs-list mb-4" role="tablist" aria-label="Estimate views">
       {VIEWS.map(item => <button key={item.key} role="tab" aria-selected={item.key === view.key} data-state={item.key === view.key ? 'active' : 'inactive'} className="tab-trigger" onClick={() => setParams(item.key === 'all' ? {} : { view: item.key }, { replace: true })}>
         {item.label} <span className="ml-1 rounded-full bg-slate-100 px-1.5 text-[10px] text-slate-600">{estimates.filter(item.test).length}</span>

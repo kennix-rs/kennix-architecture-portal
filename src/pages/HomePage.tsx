@@ -64,7 +64,7 @@ export function HomePage() {
     </div>
 
     <Card className="mt-5">
-      <div className="section-title"><div><h2>Estimates for Sales</h2><p>Interested customers: requirement call, then the rough quotation (±20%)</p></div><Link to="/estimates" className="text-xs font-bold text-teal-700">All estimates</Link></div>
+      <div className="section-title"><div><h2>Estimates for Sales</h2><p>Interested customers: the client requirement on the call, then the rough quotation (±20%)</p></div><Link to="/estimates" className="text-xs font-bold text-teal-700">All estimates</Link></div>
       {estimates.length === 0 ? <EmptyState title="No estimates" description="Sales sends customers here once they are interested."/> : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Customer</th><th>Package</th><th>Requirement call</th><th>Status</th><th>Sales</th><th/></tr></thead>
         <tbody>{estimates.map(estimate => <tr key={estimate.journeyId}>

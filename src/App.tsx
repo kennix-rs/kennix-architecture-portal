@@ -4,6 +4,7 @@ import { AccessDenied } from './components/ui'
 import { useAuth } from './contexts/AuthContext'
 import { canManage } from './lib/utils'
 import { ApprovalsPage } from './pages/ApprovalsPage'
+import { ClientRequirementPage } from './pages/ClientRequirementPage'
 import { EstimateDetailPage } from './pages/EstimateDetailPage'
 import { EstimatesPage } from './pages/EstimatesPage'
 import { HomePage } from './pages/HomePage'
@@ -20,6 +21,7 @@ function ProtectedLayout() {
     <Route path="/home" element={<HomePage/>}/>
     <Route path="/estimates" element={<EstimatesPage/>}/>
     <Route path="/estimates/:journeyId" element={<EstimateDetailPage/>}/>
+    <Route path="/estimates/:journeyId/requirements" element={<ClientRequirementPage/>}/>
     <Route path="/projects" element={<ProjectsPage/>}/>
     <Route path="/projects/:journeyId" element={<ProjectDetailPage/>}/>
     <Route path="/pipeline" element={<PipelinePage/>}/>

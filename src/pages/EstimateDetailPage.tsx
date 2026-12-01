@@ -1,12 +1,14 @@
-import { ArrowLeft, CheckCircle2, FileText, Phone, Upload, UserRoundCog } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ClipboardList, FileText, Phone, Upload, UserRoundCog } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { EstimateBadge, Fact, FileName, Missing } from '../components/arch'
+import { answeredCount, ChecklistSummary } from '../components/Checklist'
 import { ReassignDialog } from '../components/ReassignDialog'
 import { CustomerCard, SalesBriefCard } from '../components/SalesBrief'
 import { Badge, Button, Card, Field } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
+import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import { quotationMissing } from '../lib/rules'
 import { canManage, formatDate, formatINR, parseAmount } from '../lib/utils'
 import { architectureService } from '../services/architectureService'
@@ -16,7 +18,6 @@ export function EstimateDetailPage() {
   const { user } = useAuth()
   const { state, estimates, users, run } = useData()
   const estimate = estimates.find(item => item.journeyId === journeyId)
-  const [callNotes, setCallNotes] = useState('')
   const [number, setNumber] = useState(`QT-${(journeyId ?? '').slice(-6)}`)
   const [amount, setAmount] = useState('')
   const [fileName, setFileName] = useState('')
@@ -27,6 +28,8 @@ export function EstimateDetailPage() {
   const architect = users.find(item => item.id === estimate.architectId)?.name ?? estimate.architectId
   const quote = estimate.quotation
   const missing = quotationMissing({ number, amount: parseAmount(amount), fileName }, estimate)
+  const answered = answeredCount(estimate.requirements)
+  const requiredLeft = requirementsMissing(estimate.requirements).length
 
   return <>
     <Link to="/estimates" className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800"><ArrowLeft size={14}/> Estimates</Link>
@@ -55,12 +58,17 @@ export function EstimateDetailPage() {
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Phone size={16} className="text-teal-600"/> Requirement call</h2>
           <p className="mt-1 text-xs text-slate-500">With the customer, you and {estimate.salesOwner}, fixed by Sales for {formatDate(estimate.requirementCall.at)}</p>
           {estimate.requirementCall.done
-            ? <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-xs text-green-900"><strong className="flex items-center gap-1.5"><CheckCircle2 size={14}/> Done {formatDate(estimate.requirementCall.done.at)} · {estimate.requirementCall.done.by}</strong><p className="mt-1 leading-5">{estimate.requirementCall.done.notes}</p></div>
-            : <div className="mt-4 space-y-3">
-              <Field label="What the customer asked for" required><textarea value={callNotes} onChange={event => setCallNotes(event.target.value)} placeholder="Floors, rooms, style, must-haves, budget comfort"/></Field>
-              <Button variant="secondary" onClick={() => run(() => architectureService.recordRequirementCall(estimate.journeyId, callNotes, user), 'Requirement call recorded')}><CheckCircle2 size={15}/> Mark the call done</Button>
-            </div>}
+            ? <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-xs text-green-900">
+              <strong className="flex items-center gap-1.5"><CheckCircle2 size={14}/> Client requirement submitted {formatDate(estimate.requirementCall.done.at)} · {estimate.requirementCall.done.by}</strong>
+              <p className="mt-1 leading-5">{answered} of {CHECKLIST_ITEMS.length} checklist items answered. It is kept below on this page.</p>
+            </div>
+            : <p className="mt-4 text-xs leading-5 text-slate-600">On the call, fill in the client requirement: the full checklist, sections A to I (basic details, land, family and lifestyle, building and floors, design, Vastu, parking, electrical and plumbing, budget and materials). {estimate.requirementsSavedAt ? `Draft saved ${formatDate(estimate.requirementsSavedAt)}: ${answered} of ${CHECKLIST_ITEMS.length} answered, ${requiredLeft} required left.` : 'What Sales recorded is already filled in.'}</p>}
+          <Link to="requirements" className={`btn mt-4 ${estimate.requirementCall.done ? 'btn-secondary' : 'btn-primary'}`}><ClipboardList size={15}/> {estimate.requirementCall.done ? 'Edit client requirement' : 'Client Requirement'}</Link>
         </Card>
+        {estimate.requirementCall.done && <Card>
+          <div className="section-title"><div><h2>Client requirement</h2><p>Submitted on the requirement call · {answered} of {CHECKLIST_ITEMS.length} answered</p></div></div>
+          <ChecklistSummary answers={estimate.requirements}/>
+        </Card>}
         <Card className="p-5">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><FileText size={16} className="text-teal-600"/> Rough quotation</h2>
           {quote ? <>
@@ -75,7 +83,7 @@ export function EstimateDetailPage() {
               ? 'The customer accepted the quotation. When Sales records the token payment, this journey becomes a project here, starting with the handover call.'
               : estimate.shared ? 'Sales is negotiating with the customer, who also sees the quotation in the KENNIX Client Portal.' : 'Sales shares it with the customer on WhatsApp; that moves the journey to Under Negotiation.'}</p>
           </> : <div className="mt-4 space-y-3">
-            <p className="text-xs leading-5 text-slate-600">After the requirement call, upload the detailed quotation as an attachment. It is a rough estimate: the actual price may vary ±20%. Sales shares it with the customer.</p>
+            <p className="text-xs leading-5 text-slate-600">After the client requirement is submitted, upload the detailed quotation as an attachment. It is a rough estimate: the actual price may vary ±20%. Sales shares it with the customer.</p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Quotation number" required><input value={number} onChange={event => setNumber(event.target.value)}/></Field>
               <Field label="Amount (₹)" required><input inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 21500000"/></Field>
