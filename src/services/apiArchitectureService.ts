@@ -86,6 +86,13 @@ export class ApiArchitectureService {
     return request<User[]>('GET', '/architecture/members/')
   }
 
+  /** Who can take a project at stage 14 (the Project Management team's project managers). */
+  async listProjectManagers(): Promise<string[]> {
+    if (!readTokens()) return []
+    const rows = await request<{ id: string; name: string }[]>('GET', '/architecture/project-managers/')
+    return rows.map(row => row.name)
+  }
+
   async login(email: string, password: string): Promise<User | null> {
     const response = await fetch(`${API_URL}/auth/token/`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password }),

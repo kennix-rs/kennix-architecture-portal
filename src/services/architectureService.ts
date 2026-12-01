@@ -8,7 +8,7 @@ import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
   signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds,
 } from '../lib/rules'
-import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
+import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
 import { ApiArchitectureService, type PaymentInput, type QuotationInput } from './apiArchitectureService'
@@ -80,6 +80,8 @@ export class LocalArchitectureService {
 
   async getState(): Promise<ArchitectureState> { return structuredClone(this.read()) }
   async listUsers(): Promise<User[]> { return structuredClone(previewUsers) }
+  /** Who can take a project at stage 14 (the Project Management team's project managers). */
+  async listProjectManagers(): Promise<string[]> { return [...PROJECT_MANAGERS] }
 
   async login(email: string, password: string): Promise<User | null> {
     const user = previewUsers.find(item => item.email === email.trim().toLowerCase())
@@ -155,6 +157,9 @@ export class LocalArchitectureService {
       if (missing.length) throw new ArchitectureError(`Stage ${stepById(step).code} needs a few more details`, missing)
       const blocker = stepBlocker(step, answers)
       if (blocker) throw new ArchitectureError(blocker)
+      if (step === 's14' && !PROJECT_MANAGERS.includes(answers.projectManager)) {
+        throw new ArchitectureError('Name a project manager from the Project Management team', ['Project manager (a Project Management team member)'])
+      }
       const at = now().toISOString()
       project.steps[step] = { data: answers, savedAt: at, completedAt: at, completedBy: actor.name }
       const def = stepById(step)

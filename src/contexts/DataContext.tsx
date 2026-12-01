@@ -8,6 +8,8 @@ import { useToast } from './ToastContext'
 interface DataValue {
   state: ArchitectureState | null
   users: User[]
+  /** The Project Management team's project managers, for stage 14. */
+  projectManagers: string[]
   /** The estimates and projects the signed-in user may see. */
   estimates: Estimate[]
   projects: Project[]
@@ -22,10 +24,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast()
   const [state, setState] = useState<ArchitectureState | null>(null)
   const [users, setUsers] = useState<User[]>([])
+  const [projectManagers, setProjectManagers] = useState<string[]>([])
   const refresh = useCallback(async () => {
-    const [snapshot, accounts] = await Promise.all([architectureService.getState(), architectureService.listUsers()])
+    const [snapshot, accounts, managers] = await Promise.all([architectureService.getState(), architectureService.listUsers(), architectureService.listProjectManagers()])
     setState(snapshot)
     setUsers(accounts)
+    setProjectManagers(managers)
   }, [])
   useEffect(() => { if (user) void refresh() }, [user, refresh])
   const run = useCallback(async (action: () => Promise<unknown>, success: string) => {
@@ -42,7 +46,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh, toast])
   const work = useMemo(() => (state && user ? visibleWork(state, user, users) : { estimates: [], projects: [] }), [state, user, users])
-  const value = useMemo(() => ({ state, users, ...work, refresh, run }), [state, users, work, refresh, run])
+  const value = useMemo(() => ({ state, users, projectManagers, ...work, refresh, run }), [state, users, projectManagers, work, refresh, run])
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
 

@@ -54,7 +54,8 @@ export const phaseById = (id: PhaseId) => PHASES.find(phase => phase.id === id)!
 
 // --- Stage fields ------------------------------------------------------------------------------
 
-export type FieldKind = 'text' | 'textarea' | 'amount' | 'date' | 'datetime' | 'select' | 'file'
+/** 'project-manager' is a choice of the Project Management team's project managers. */
+export type FieldKind = 'text' | 'textarea' | 'amount' | 'date' | 'datetime' | 'select' | 'file' | 'project-manager'
 
 export interface StepField {
   key: string
@@ -179,7 +180,7 @@ export const STEPS: StepDef[] = [
   ] },
   { id: 's14', code: '14', title: 'Handover to Project Management team', team: 'Architect, Contractor & Project Manager', description: 'A joint handover meeting with the architect, the contractor and the project manager. The project then moves to the Project Management team.', fields: [
     { key: 'meetingAt', label: 'Joint handover meeting', kind: 'datetime', required: true },
-    { key: 'projectManager', label: 'Project manager', kind: 'text', required: true },
+    { key: 'projectManager', label: 'Project manager', kind: 'project-manager', required: true, hint: 'From the Project Management team; they take the project forward.' },
     { key: 'contractor', label: 'Contractor', kind: 'text', required: true },
     { key: 'notes', label: 'Handover notes', kind: 'textarea' },
   ] },

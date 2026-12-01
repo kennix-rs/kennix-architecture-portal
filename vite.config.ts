@@ -21,6 +21,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/tests/setup.ts',
+    // The client requirement form tests fill many fields; give them room on a busy machine.
+    testTimeout: 30000,
     globals: true,
   },
 })

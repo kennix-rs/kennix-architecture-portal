@@ -19,6 +19,9 @@ import type {
 
 export const PASSWORD = 'Preview@123'
 
+/** The Project Management team's project managers (kennix-project-management-portal demo), for stage 14. */
+export const PROJECT_MANAGERS = ['Rajat Khurana', 'Sahil Grover']
+
 export const previewUsers: User[] = [
   { id: 'a-nikhil', name: 'Nikhil Bose', email: 'nikhil.bose@kennix.in', role: 'architect', title: 'Architect', initials: 'NB', managerId: 'a-farhan' },
   { id: 'a-shreya', name: 'Shreya Kulkarni', email: 'shreya.kulkarni@kennix.in', role: 'architect', title: 'Architect', initials: 'SK', managerId: 'a-farhan' },

@@ -46,7 +46,7 @@ export function StepSummary({ project, step }: { project: Project; step: StepId 
 /** The form for one open stage: save the answers as a draft, or mark the stage done (frozen after). */
 export function StepForm({ project, step, readOnly }: { project: Project; step: StepId; readOnly: boolean }) {
   const { user } = useAuth()
-  const { run } = useData()
+  const { run, projectManagers } = useData()
   const def = stepById(step)
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...stepDefaults(project, step), ...project.steps[step]?.data }))
   if (!user) return null
@@ -60,6 +60,7 @@ export function StepForm({ project, step, readOnly }: { project: Project; step: 
       {def.fields.map(field => <div key={field.key} className={cn(field.kind === 'textarea' && 'sm:col-span-2')}>
         <Field label={field.label} required={field.required} hint={field.kind === 'file' ? (values[field.key] ? `Attached: ${values[field.key]}` : field.hint ?? 'The preview keeps the file name only.') : field.hint}>
           {field.kind === 'textarea' ? <textarea id={id(field)} value={values[field.key] ?? ''} placeholder={field.placeholder} onChange={event => set(field.key, event.target.value)}/>
+            : field.kind === 'project-manager' ? <select id={id(field)} value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}><option value="">Choose…</option>{[...new Set([...projectManagers, ...(values[field.key] ? [values[field.key]] : [])])].map(name => <option key={name}>{name}</option>)}</select>
             : field.kind === 'select' ? <select id={id(field)} value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}><option value="">Choose…</option>{field.options!.map(option => <option key={option}>{option}</option>)}</select>
             : field.kind === 'datetime' ? <input id={id(field)} type="datetime-local" value={toLocalInput(values[field.key])} onChange={event => set(field.key, fromLocalInput(event.target.value))}/>
             : field.kind === 'date' ? <input id={id(field)} type="date" value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}/>
