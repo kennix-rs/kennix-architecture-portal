@@ -3,7 +3,7 @@
  * Architecture rules. Screens only talk to this class, so an API-backed version can replace it later
  * (as ApiCrmService did for Telesales).
  */
-import { CHECKLIST_ITEMS } from '../lib/checklist'
+import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
   signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds,
@@ -12,7 +12,7 @@ import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
 
-export const STORAGE_KEY = 'kennix.architecture.state.v1'
+export const STORAGE_KEY = 'kennix.architecture.state.v2'
 
 export class ArchitectureError extends Error {
   missing?: string[]
@@ -108,14 +108,33 @@ export class LocalArchitectureService {
 
   // --- Estimates (before the token) ---------------------------------------------------------
 
-  /** The call with the customer, the architect and Sales that takes the requirements. */
-  async recordRequirementCall(journeyId: string, notes: string, actor: User) {
+  /**
+   * The Client Requirement form, filled in on the requirement call (checklist sections A–I). A draft
+   * can be saved any time until it is submitted; after that, changes are submitted again.
+   */
+  async saveClientRequirement(journeyId: string, answers: Record<string, string>, actor: User) {
     this.change(state => {
       const estimate = this.estimate(state, journeyId, actor)
-      if (estimate.requirementCall.done) throw new ArchitectureError('The requirement call is already recorded')
-      if (notes.trim().length < 5) throw new ArchitectureError('Add a short note of what the customer asked for')
-      estimate.requirementCall.done = { at: now().toISOString(), by: actor.name, notes: notes.trim() }
-      this.log(estimate, actor, 'Requirement call done', notes.trim())
+      if (estimate.requirementCall.done) throw new ArchitectureError('The client requirement is already submitted: submit your changes instead')
+      estimate.requirements = knownAnswers(answers)
+      estimate.requirementsSavedAt = now().toISOString()
+    })
+  }
+
+  /** Submits the client requirement once every required item is answered; this marks the requirement call done. */
+  async submitClientRequirement(journeyId: string, answers: Record<string, string>, actor: User) {
+    this.change(state => {
+      const estimate = this.estimate(state, journeyId, actor)
+      const cleaned = knownAnswers(answers)
+      const missing = requirementsMissing(cleaned)
+      if (missing.length) throw new ArchitectureError('The client requirement needs a few more details', missing)
+      const update = !!estimate.requirementCall.done
+      const at = now().toISOString()
+      estimate.requirements = cleaned
+      estimate.requirementsSavedAt = at
+      if (!update) estimate.requirementCall.done = { at, by: actor.name }
+      const count = Object.keys(cleaned).length
+      this.log(estimate, actor, update ? 'Client requirement updated' : 'Client requirement submitted', `${count} of ${CHECKLIST_ITEMS.length} checklist items answered (sections A–I).${update ? '' : ' Requirement call done.'}`)
     })
   }
 
@@ -168,8 +187,7 @@ export class LocalArchitectureService {
     this.change(state => {
       const project = this.project(state, journeyId, actor)
       this.openStep(project, 's2')
-      const known = new Set(CHECKLIST_ITEMS.map(item => item.key))
-      project.requirements = Object.fromEntries(Object.entries(clean(answers)).filter(([key, value]) => known.has(key) && value))
+      project.requirements = knownAnswers(answers)
       project.steps.s2 = { ...project.steps.s2, data: {}, savedAt: now().toISOString() }
     })
   }
@@ -294,6 +312,12 @@ export class LocalArchitectureService {
       this.log(item, actor, 'Reassigned', `${from} → ${target.name}: ${reason.trim()}`)
     })
   }
+}
+
+/** Checklist answers only: trimmed, blanks and unknown keys dropped. */
+function knownAnswers(answers: Record<string, string>) {
+  const known = new Set(CHECKLIST_ITEMS.map(item => item.key))
+  return Object.fromEntries(Object.entries(clean(answers)).filter(([key, value]) => known.has(key) && value))
 }
 
 /** Trims every answer. */

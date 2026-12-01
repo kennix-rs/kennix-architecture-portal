@@ -375,14 +375,14 @@ export function paymentSummary(project: Project) {
 
 // --- Estimates -----------------------------------------------------------------------------------
 
-export type EstimateStatus = 'Requirement call' | 'Quotation to upload' | 'With Sales to share' | 'Under negotiation' | 'Token awaited'
+export type EstimateStatus = 'Client requirement' | 'Quotation to upload' | 'With Sales to share' | 'Under negotiation' | 'Token awaited'
 
 export function estimateStatus(estimate: Estimate): EstimateStatus {
   if (estimate.salesStage === 'Closed') return 'Token awaited'
   if (estimate.shared) return 'Under negotiation'
   if (estimate.quotation) return 'With Sales to share'
   if (estimate.requirementCall.done) return 'Quotation to upload'
-  return 'Requirement call'
+  return 'Client requirement'
 }
 
 /** The architect still owes Sales a quotation. */
@@ -392,7 +392,7 @@ export function needsQuotation(estimate: Estimate) {
 
 export function quotationMissing(input: { number: string; amount: number; fileName: string }, estimate: Estimate) {
   const missing: string[] = []
-  if (!estimate.requirementCall.done) missing.push('Requirement call with the customer')
+  if (!estimate.requirementCall.done) missing.push('Client requirement (sections A–I) submitted')
   if (!input.number.trim()) missing.push('Quotation number')
   if (!(input.amount > 0)) missing.push('Amount')
   if (!input.fileName.trim()) missing.push('Quotation attachment')
@@ -417,7 +417,7 @@ export function visibleWork(state: ArchitectureState, user: User, users: User[])
 }
 
 /** Checklist answers Sales already gave, filled in when the requirements are first opened. */
-export function requirementsFromSales(project: Pick<Project, 'customer' | 'sales' | 'handover'>): Record<string, string> {
+export function requirementsFromSales(project: Pick<Project, 'customer' | 'sales'>): Record<string, string> {
   const { customer, sales } = project
   const type = ({ 'Independent House': 'Independent house', 'Duplex Villa': 'Duplex', 'Standalone Apartment': 'Apartment', Commercial: '' } as const)[sales.propertyType]
   const answers: Record<string, string> = {

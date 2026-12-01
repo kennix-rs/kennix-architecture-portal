@@ -101,17 +101,23 @@ function buildEstimate(row: EstimateRow): Estimate {
   const callAt = shift(row.siteVisitAt, negotiating ? 96 : 24 * 21)
   const interestedAt = shift(row.siteVisitAt, 48)
   const activities: Activity[] = [{ id: id('ACT'), type: 'Received from Sales', description: `${row.salesOwner} marked the customer interested; requirement call fixed for ${new Date(callAt).toLocaleDateString('en-IN')}.`, actor: row.salesOwner, createdAt: interestedAt }]
+  const customer = customerOf(row)
+  const sales = salesBriefOf(row)
   const estimate: Estimate = {
     journeyId: row.journeyId, salesReference: teamReference('SH', row.journeyId), architectId: row.architect, salesOwner: row.salesOwner,
-    salesStage: row.stage, interestedAt, customer: customerOf(row), sales: salesBriefOf(row), requirementCall: { at: callAt }, activities,
+    salesStage: row.stage, interestedAt, customer, sales, requirementCall: { at: callAt }, requirements: requirementsFromSales({ customer, sales }), activities,
   }
   if (negotiating && row.quotation) {
     const number = `QT-${row.journeyId.slice(-6)}`
-    estimate.requirementCall.done = { at: callAt, by: architect, notes: 'Took the requirements with the customer and Sales: floors, rooms, style and budget.' }
+    // The client requirement was filled in on the call: every checklist item answered.
+    for (const item of CHECKLIST_ITEMS) estimate.requirements[item.key] ||= sampleAnswer(item.key)
+    estimate.requirements.D1 = row.size.startsWith('3') ? 'G+2' : 'G+1'
+    estimate.requirementsSavedAt = callAt
+    estimate.requirementCall.done = { at: callAt, by: architect }
     estimate.quotation = { number, amount: row.quotation, fileName: `${number}.pdf`, notes: `${estimate.sales.packageType} package on ${row.size}.`, uploadedBy: architect, uploadedAt: shift(row.siteVisitAt, 24 * 6) }
     estimate.shared = { at: shift(row.siteVisitAt, 24 * 7), by: row.salesOwner }
     activities.unshift(
-      { id: id('ACT'), type: 'Requirement call done', description: estimate.requirementCall.done.notes, actor: architect, createdAt: callAt },
+      { id: id('ACT'), type: 'Client requirement submitted', description: `${CHECKLIST_ITEMS.length} of ${CHECKLIST_ITEMS.length} checklist items answered (sections A–I). Requirement call done.`, actor: architect, createdAt: callAt },
       { id: id('ACT'), type: 'Quotation uploaded', description: `${number} for ₹${row.quotation.toLocaleString('en-IN')} (actual price may vary ±20%).`, actor: architect, createdAt: estimate.quotation.uploadedAt },
       { id: id('ACT'), type: 'Shared by Sales', description: `${row.salesOwner} shared the quotation on WhatsApp; Under Negotiation.`, actor: row.salesOwner, createdAt: estimate.shared.at },
     )

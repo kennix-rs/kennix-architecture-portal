@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ChevronDown, ClipboardCheck, Columns3, FileSpreadsheet, Home, LogOut, Menu, PencilRuler, Search, Settings, Users, X } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, Button } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
@@ -20,6 +20,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const { estimates, projects, users } = useData()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  // A new page starts at the top (the client requirement form is long); query changes keep the position.
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [search, setSearch] = useState('')
   if (!user) return null

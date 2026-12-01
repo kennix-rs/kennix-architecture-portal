@@ -12,7 +12,7 @@ export function StageBadge({ project }: { project: Project }) {
 }
 
 const ESTIMATE_TONES: Record<EstimateStatus, string> = {
-  'Requirement call': 'blue', 'Quotation to upload': 'amber', 'With Sales to share': 'violet', 'Under negotiation': 'orange', 'Token awaited': 'green',
+  'Client requirement': 'blue', 'Quotation to upload': 'amber', 'With Sales to share': 'violet', 'Under negotiation': 'orange', 'Token awaited': 'green',
 }
 
 export function EstimateBadge({ estimate }: { estimate: Estimate }) {

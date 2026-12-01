@@ -4,7 +4,7 @@ import { CHECKLIST, CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklis
 import {
   canSignOff, currentPhase, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
 } from '../lib/rules'
-import { ArchitectureError, LocalArchitectureService } from '../services/architectureService'
+import { ArchitectureError, LocalArchitectureService, STORAGE_KEY } from '../services/architectureService'
 import type { Project } from '../types'
 
 const [nikhil, shreya, farhan, leena] = previewUsers
@@ -43,8 +43,8 @@ describe('Architecture demo data', () => {
     const ids = [...state.estimates.map(item => item.journeyId), ...state.projects.map(item => item.journeyId)]
     for (const journeyId of SALES_DEMO_JOURNEYS) expect(ids).toContain(journeyId)
     const byId = Object.fromEntries(state.estimates.map(item => [item.journeyId, item]))
-    expect(estimateStatus(byId['KX-2026-000212'])).toBe('Requirement call')
-    expect(estimateStatus(byId['KX-2026-000215'])).toBe('Requirement call')
+    expect(estimateStatus(byId['KX-2026-000212'])).toBe('Client requirement')
+    expect(estimateStatus(byId['KX-2026-000215'])).toBe('Client requirement')
     expect(byId['KX-2026-000205'].quotation).toMatchObject({ number: 'QT-000205', amount: 1_85_00_000 })
     expect(estimateStatus(byId['KX-2026-000209'])).toBe('Under negotiation')
     expect(estimateStatus(byId['KX-2026-000201'])).toBe('Token awaited')
@@ -87,13 +87,51 @@ describe('visibility', () => {
 })
 
 describe('estimates', () => {
-  it('needs the requirement call before the quotation, then the number, amount and attachment', async () => {
+  it('needs the client requirement (checklist A–I) before the quotation, then the number, amount and attachment', async () => {
     await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 2_30_00_000, fileName: 'QT.pdf', notes: '' }, nikhil), /more details/)
-    await service.recordRequirementCall('KX-2026-000212', 'Two floors, four bedrooms, modern elevation.', nikhil)
+    const shalini = await estimate('KX-2026-000212')
+    // What Sales recorded is there from the start; the rest of the required items are blank.
+    expect(shalini.requirements.A5).toBe('₹2–3 Cr')
+    const missing = requirementsMissing(shalini.requirements)
+    expect(missing).toContain('A4 Purpose')
+    expect(missing).not.toContain('A1 Customer name and contact details')
+    await refused(service.submitClientRequirement('KX-2026-000212', shalini.requirements, nikhil), /client requirement needs a few more details/)
+
+    // A draft keeps the answers without marking the call done.
+    await service.saveClientRequirement('KX-2026-000212', { ...shalini.requirements, C1: ' 4 ', Z9: 'not a checklist item' }, nikhil)
+    const draft = await estimate('KX-2026-000212')
+    expect(draft.requirements.C1).toBe('4')
+    expect(draft.requirements.Z9).toBeUndefined()
+    expect(draft.requirementCall.done).toBeUndefined()
+    expect(estimateStatus(draft)).toBe('Client requirement')
+
+    const answers = { ...draft.requirements }
+    for (const item of CHECKLIST_ITEMS.filter(entry => entry.required)) answers[item.key] ||= item.example ?? item.options![0]
+    await service.submitClientRequirement('KX-2026-000212', answers, nikhil)
+    const submitted = await estimate('KX-2026-000212')
+    expect(submitted.requirementCall.done?.by).toBe('Nikhil Bose')
+    expect(submitted.activities[0].type).toBe('Client requirement submitted')
+    expect(estimateStatus(submitted)).toBe('Quotation to upload')
+    // Once submitted, changes are submitted again (still with every required item).
+    await refused(service.saveClientRequirement('KX-2026-000212', answers, nikhil), /already submitted/)
+    await refused(service.submitClientRequirement('KX-2026-000212', { ...answers, A5: '' }, nikhil), /more details/)
+    await service.submitClientRequirement('KX-2026-000212', { ...answers, G7: 'Yes' }, nikhil)
+    expect((await estimate('KX-2026-000212')).activities[0].type).toBe('Client requirement updated')
+    expect((await estimate('KX-2026-000212')).requirementCall.done!.at).toBe(submitted.requirementCall.done!.at)
+
     await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 0, fileName: '', notes: '' }, nikhil), /more details/)
     await service.uploadQuotation('KX-2026-000212', { number: 'QT-000212', amount: 2_30_00_000, fileName: 'QT-000212.pdf', notes: 'Standard package' }, nikhil)
     expect(estimateStatus(await estimate('KX-2026-000212'))).toBe('With Sales to share')
     await refused(service.uploadQuotation('KX-2026-000212', { number: 'QT-2', amount: 1, fileName: 'x.pdf', notes: '' }, nikhil), /already uploaded/)
+  })
+
+  it('keeps a complete client requirement on every estimate that was quoted', async () => {
+    const state = await service.getState()
+    for (const item of state.estimates.filter(entry => entry.quotation)) {
+      expect(item.requirementCall.done).toBeDefined()
+      expect(requirementsMissing(item.requirements)).toEqual([])
+      expect(Object.keys(item.requirements)).toHaveLength(CHECKLIST_ITEMS.length)
+    }
   })
 })
 
@@ -123,7 +161,7 @@ describe('stages', () => {
     const state = createInitialState()
     const p = state.projects.find(item => item.journeyId === 'KX-2026-000196')!
     p.steps.s5 = { data: p.steps.s5!.data, completedAt: '2026-11-15T10:00:00.000Z', completedBy: 'Nikhil Bose' }
-    localStorage.setItem('kennix.architecture.state.v1', JSON.stringify(state))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     const data = { chosen: 'Design A', revision: 'rev1.pdf', agreed: 'Bigger kitchen' }
     await refused(service.completeStep('KX-2026-000196', 's6', data, nikhil), /needs a few more details/)
     await service.addDiscussion('KX-2026-000196', { preferred: 'Design A', changes: 'Prefers the courtyard plan with a bigger kitchen.' }, nikhil)
@@ -168,7 +206,7 @@ describe('approval checkpoints', () => {
     const state = createInitialState()
     const p = state.projects.find(item => item.journeyId === 'KX-2026-000171')!
     p.checkpoints.cp1 = { returns: [] }
-    localStorage.setItem('kennix.architecture.state.v1', JSON.stringify(state))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     await refused(service.requestSignOff('KX-2026-000171', 'cp1', '', farhan), /Not ready/)
     await service.recordCustomerApproval('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'In person', notes: 'Design B rev 3' }, farhan)
     await service.requestSignOff('KX-2026-000171', 'cp1', '', farhan)

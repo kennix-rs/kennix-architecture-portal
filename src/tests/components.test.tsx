@@ -6,6 +6,7 @@ import { AUTH_KEY, AuthProvider } from '../contexts/AuthContext'
 import { DataProvider } from '../contexts/DataContext'
 import { ToastProvider } from '../contexts/ToastContext'
 import { previewUsers } from '../data/fixtures'
+import { CHECKLIST, CHECKLIST_ITEMS } from '../lib/checklist'
 
 function renderAt(path: string, userId?: string) {
   localStorage.clear()
@@ -40,9 +41,36 @@ describe('Architecture portal', () => {
     cleanup()
     renderAt('/estimates/KX-2026-000212', 'a-nikhil')
     expect(await screen.findByRole('heading', { name: 'Shalini Verma' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Mark the call done/ })).toBeInTheDocument()
-    expect(screen.getByText(/Requirement call with the customer/)).toBeInTheDocument()
+    // No comment box: a Client Requirement button opens the full checklist on its own page.
+    expect(screen.queryByPlaceholderText(/Floors, rooms, style/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Client requirement \(sections A–I\) submitted/)).toBeInTheDocument()
     expect(screen.getByText(/Standard · ₹2,000\/sq ft/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: /Client Requirement/ }))
+    expect(await screen.findByRole('heading', { name: 'Client requirement' })).toBeInTheDocument()
+    for (const section of CHECKLIST) expect(screen.getByRole('heading', { name: `${section.id}. ${section.title}` })).toBeInTheDocument()
+    expect(screen.getAllByText('From Sales').length).toBeGreaterThan(5)
+    expect(screen.getByRole('button', { name: /Save draft/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Submit client requirement/ }))
+    expect(await screen.findByText('The client requirement needs a few more details')).toBeInTheDocument()
+  })
+
+  it('submits the client requirement and keeps it on the client page', async () => {
+    renderAt('/estimates/KX-2026-000215/requirements', 'a-nikhil')
+    expect(await screen.findByRole('heading', { name: 'Client requirement' })).toBeInTheDocument()
+    for (const item of CHECKLIST_ITEMS.filter(entry => entry.required)) {
+      const field = document.getElementById(`req-${item.key}`)!
+      if (field.tagName === 'INPUT' && (field as HTMLInputElement).type === 'radio') { if (!(field as HTMLInputElement).checked && !screen.getAllByRole('radio', { checked: true }).some(radio => (radio as HTMLInputElement).name === field.getAttribute('name'))) fireEvent.click(field) }
+      else if (!(field as HTMLInputElement).value) fireEvent.change(field, { target: { value: item.kind === 'choice' ? item.options![0] : item.example } })
+    }
+    expect(screen.getByText(/ready to submit/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Submit client requirement/ }))
+    // Back on the client page: the call is done and the answers are kept there, by section.
+    expect(await screen.findByRole('heading', { name: 'Harsh Vardhan' })).toBeInTheDocument()
+    expect(screen.getByText(/Client requirement submitted .+ · Nikhil Bose/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Client requirement' })).toBeInTheDocument()
+    expect(screen.getByText('I. Budget & material preferences')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Edit client requirement/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Client requirement \(sections A–I\) submitted/)).not.toBeInTheDocument()
   })
 
   it('opens a project on its current stage with the stages before it done', async () => {

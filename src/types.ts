@@ -91,8 +91,18 @@ export interface Estimate {
   interestedAt: string
   customer: Customer
   sales: SalesBrief
-  /** The call with the customer, the architect and Sales that takes the requirements. */
-  requirementCall: { at: string; done?: { at: string; by: string; notes: string } }
+  /**
+   * The call with the customer, the architect and Sales that takes the requirements. It is done when
+   * the architect submits the Client Requirement form (`done` is when and by whom).
+   */
+  requirementCall: { at: string; done?: { at: string; by: string } }
+  /**
+   * The Client Requirement form: the requirement checklist (sections A–I), item key → answer. Starts
+   * with what Sales recorded; a draft can be saved until it is submitted. Once the token is paid it
+   * becomes the project's stage 2 answers.
+   */
+  requirements: Record<string, string>
+  requirementsSavedAt?: string
   quotation?: RoughQuotation
   /** When Sales shared the quotation with the customer on WhatsApp (moves Sales to Under Negotiation). */
   shared?: { at: string; by: string }
