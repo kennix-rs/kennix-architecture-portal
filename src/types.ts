@@ -136,7 +136,8 @@ export type ApprovalMode = 'In person' | 'Video call' | 'WhatsApp' | 'Email'
 export interface CheckpointRecord {
   customerApproval?: { at: string; mode: ApprovalMode; notes: string; recordedBy: string }
   requested?: { at: string; by: string; note: string }
-  signedOff?: { at: string; by: string; note: string }
+  /** `byCustomer`: completed by the customer's approval, with no internal sign-off (checkpoints 1 and 3). */
+  signedOff?: { at: string; by: string; note: string; byCustomer?: boolean }
   returns: { at: string; by: string; reason: string }[]
 }
 

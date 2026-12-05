@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import {
-  canSignOff, CHECKPOINT_RULES, checkpointMissing, needsCustomerApproval, paymentSummary, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, signOffBy,
+  canSignOff, CHECKPOINT_RULES, checkpointMissing, customerApprovalCompletes, needsCustomerApproval, paymentSummary, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, signOffBy,
 } from '../../lib/rules'
 import { formatDate, formatINR, fromLocalInput, parseAmount, toLocalInput } from '../../lib/utils'
 import { architectureService } from '../../services/architectureService'
@@ -97,9 +97,15 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
   const mayDecide = canSignOff(user, project, checkpoint, users)
   const done = !!record?.signedOff
   const missing = checkpointMissing(project, checkpoint)
+  // Checkpoints 1 and 3: the customer's approval completes it (CRM corrections, item 9).
+  const customerCompletes = customerApprovalCompletes(project, checkpoint)
 
   return <div className="space-y-4">
-    <p className="text-xs leading-5 text-slate-600">{CHECKPOINT_RULES[checkpoint].freezes} Signed off by {signer}, not the project’s own architect.</p>
+    <p className="text-xs leading-5 text-slate-600">{CHECKPOINT_RULES[checkpoint].freezes} {customerCompletes
+      ? 'The customer’s approval completes it: once it is recorded, the next stage opens. No internal sign-off is needed.'
+      : needsCustomerApproval(checkpoint)
+        ? `The final quotation is more than ±${QUOTATION_TOLERANCE}% away from the rough one, so after the customer’s approval ${signer} signs it off.`
+        : `Signed off by ${signer}, not the project’s own architect.`}</p>
     {checkpoint === 'cp3' && <VarianceNote project={project}/>}
     {checkpoint === 'cp4' && <ul className="grid gap-2 sm:grid-cols-2">{readinessChecks(project).map(check => <li key={check.label} className="flex items-center gap-2 text-xs">{check.ok ? <CheckCircle2 size={14} className="text-green-600"/> : <XCircle size={14} className="text-red-500"/>}{check.label}</li>)}</ul>}
 
@@ -117,7 +123,9 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
 
     {record?.returns.map(item => <p key={item.at} className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><Undo2 size={13} className="mr-1 inline"/>Sent back by {item.by}, {formatDate(item.at)}: {item.reason}</p>)}
 
-    {done ? <p className="flex items-center gap-1.5 text-xs font-semibold text-green-700"><ShieldCheck size={15}/> Signed off by {record!.signedOff!.by}, {formatDate(record!.signedOff!.at)}{record!.signedOff!.note ? `: ${record!.signedOff!.note}` : ''}</p>
+    {done ? (record!.signedOff!.byCustomer
+        ? <p className="flex items-center gap-1.5 text-xs font-semibold text-green-700"><ShieldCheck size={15}/> Complete since {formatDate(record!.signedOff!.at)}: the customer’s approval is enough, so the next stage is open.</p>
+        : <p className="flex items-center gap-1.5 text-xs font-semibold text-green-700"><ShieldCheck size={15}/> Signed off by {record!.signedOff!.by}, {formatDate(record!.signedOff!.at)}{record!.signedOff!.note ? `: ${record!.signedOff!.note}` : ''}</p>)
       : record?.requested ? <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
         <p className="text-xs text-amber-900"><strong>Waiting for {signer}</strong> since {formatDate(record.requested.at)} ({record.requested.by}){record.requested.note ? `: “${record.requested.note}”` : ''}</p>
         {mayDecide && !readOnly && <>
@@ -129,7 +137,7 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
         </>}
         {!mayDecide && user.role !== 'architect' && <p className="text-[11px] text-amber-800">{user.id === project.architectId ? 'This is your own project, so someone else signs it off.' : `Only ${signer} can sign this off.`}</p>}
       </div>
-      : !readOnly && <div className="space-y-3">
+      : !readOnly && !customerCompletes && <div className="space-y-3">
         <Missing items={missing} title="Before asking for sign-off"/>
         <Field label="Note for the reviewer"><input value={note} onChange={event => setNote(event.target.value)} placeholder="What to look at"/></Field>
         <Button onClick={async () => { if (await run(() => architectureService.requestSignOff(project.journeyId, checkpoint, note, user), 'Sign-off requested')) setNote('') }}><Send size={15}/> Ask for sign-off</Button>

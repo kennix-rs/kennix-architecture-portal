@@ -6,8 +6,7 @@
 import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
-  signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds,
-} from '../lib/rules'
+  signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
 import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
@@ -232,7 +231,13 @@ export class LocalArchitectureService {
       if (!input.at || Number.isNaN(new Date(input.at).getTime())) throw new ArchitectureError('Choose when the customer approved')
       if (new Date(input.at) > now()) throw new ArchitectureError('The approval date can’t be in the future')
       record.customerApproval = { at: input.at, mode: input.mode, notes: input.notes.trim(), recordedBy: actor.name }
-      this.log(project, actor, 'Customer approval', `${PHASES.find(item => item.checkpoint === checkpoint)!.label}: customer approved (${input.mode}).`)
+      const phase = PHASES.find(item => item.checkpoint === checkpoint)!
+      this.log(project, actor, 'Customer approval', `${phase.label}: customer approved (${input.mode}).`)
+      // The customer's approval is enough for checkpoints 1 and 3 (CRM corrections, item 9).
+      if (customerApprovalCompletes(project, checkpoint)) {
+        record.signedOff = { at: now().toISOString(), by: actor.name, note: '', byCustomer: true }
+        this.log(project, actor, 'Checkpoint complete', `${phase.label}: ${phase.title}. The customer approved it, so the next stage is open.`)
+      }
     })
   }
 

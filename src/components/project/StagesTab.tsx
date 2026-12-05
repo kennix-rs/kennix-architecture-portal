@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { currentPhase, isPhaseDone, isStepDone, PHASES, stepById, type Phase } from '../../lib/rules'
+import { currentPhase, customerApprovalCompletes, isPhaseDone, isStepDone, PHASES, stepById, type Phase } from '../../lib/rules'
 import { requirementsMissing } from '../../lib/checklist'
 import { cn, formatDate } from '../../lib/utils'
 import type { Project, StepId } from '../../types'
@@ -52,6 +52,7 @@ function PhaseStatus({ project, phase, done, isCurrent }: { project: Project; ph
     return <Badge tone="green" className="shrink-0">Done {formatDate(at, false)}</Badge>
   }
   if (!isCurrent) return <Badge tone="slate" className="shrink-0">Locked</Badge>
+  if (phase.checkpoint && customerApprovalCompletes(project, phase.checkpoint)) return <Badge tone="amber" className="shrink-0">Customer approval</Badge>
   if (phase.checkpoint) return <Badge tone="amber" className="shrink-0">{project.checkpoints[phase.checkpoint]?.requested ? 'Awaiting sign-off' : 'Ask for sign-off'}</Badge>
   return <Badge tone="teal" className="shrink-0">In progress</Badge>
 }
