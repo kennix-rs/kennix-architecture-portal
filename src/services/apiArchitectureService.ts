@@ -52,10 +52,11 @@ async function request<T>(method: string, path: string, body?: unknown, retry = 
   const tokens = readTokens()
   let response: Response
   try {
+    const form = body instanceof FormData
     response = await fetch(`${API_URL}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(tokens ? { Authorization: `Bearer ${tokens.access}` } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(form ? {} : { 'Content-Type': 'application/json' }), ...(tokens ? { Authorization: `Bearer ${tokens.access}` } : {}) },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
   } catch {
     throw new ArchitectureError('Could not reach KENNIX. Check your connection and try again.')
@@ -84,6 +85,19 @@ export class ApiArchitectureService {
     // The sign-in page lists the demo accounts before anyone is signed in.
     if (!readTokens()) return structuredClone(previewUsers)
     return request<User[]>('GET', '/architecture/members/')
+  }
+
+  /** Uploads a file for the journey (kept privately on the server) and returns its reference. */
+  async uploadFile(journeyId: string, file: File): Promise<string> {
+    const form = new FormData()
+    form.append('journeyId', journeyId)
+    form.append('file', file)
+    return (await request<{ ref: string }>('POST', '/files/', form)).ref
+  }
+
+  /** A link that opens an uploaded file for the next five minutes. */
+  async fileLink(fileId: string): Promise<string> {
+    return (await request<{ url: string }>('GET', `/files/${encodeURIComponent(fileId)}/link/`)).url
   }
 
   /** Who can take a project at stage 14 (the Project Management team's project managers). */

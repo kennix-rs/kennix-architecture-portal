@@ -7,6 +7,7 @@ import { cn, formatDate, formatINR, fromLocalInput, parseAmount, toLocalInput } 
 import { architectureService } from '../../services/architectureService'
 import type { Project, StepId } from '../../types'
 import { Fact, FileName, Missing } from '../arch'
+import { FileUpload } from '../files'
 import { Button, Field } from '../ui'
 
 /** Values to start an empty stage with: what earlier stages or Sales already know. */
@@ -58,15 +59,18 @@ export function StepForm({ project, step, readOnly }: { project: Project; step: 
   return <div className="space-y-4">
     <fieldset disabled={readOnly} className="grid gap-3 sm:grid-cols-2">
       {def.fields.map(field => <div key={field.key} className={cn(field.kind === 'textarea' && 'sm:col-span-2')}>
-        <Field label={field.label} required={field.required} hint={field.kind === 'file' ? (values[field.key] ? `Attached: ${values[field.key]}` : field.hint ?? 'The preview keeps the file name only.') : field.hint}>
+        {field.kind === 'file' ? <div className="field" role="group" aria-labelledby={`${id(field)}-label`}>
+          <span id={`${id(field)}-label`}>{field.label}{field.required && <b aria-hidden="true"> *</b>}</span>
+          <FileUpload id={id(field)} label={field.label} journeyId={project.journeyId} value={values[field.key] ?? ''} onChange={value => set(field.key, value)} accept="application/pdf,image/*,.dwg,.dxf,.xlsx,.xls,.docx,.doc" disabled={readOnly}/>
+          <small>{field.hint ? `${field.hint}. ` : ''}PDF, images, drawings, sheets or Word; up to 25 MB each.</small>
+        </div> : <Field label={field.label} required={field.required} hint={field.hint}>
           {field.kind === 'textarea' ? <textarea id={id(field)} value={values[field.key] ?? ''} placeholder={field.placeholder} onChange={event => set(field.key, event.target.value)}/>
             : field.kind === 'project-manager' ? <select id={id(field)} value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}><option value="">Choose…</option>{[...new Set([...projectManagers, ...(values[field.key] ? [values[field.key]] : [])])].map(name => <option key={name}>{name}</option>)}</select>
             : field.kind === 'select' ? <select id={id(field)} value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}><option value="">Choose…</option>{field.options!.map(option => <option key={option}>{option}</option>)}</select>
             : field.kind === 'datetime' ? <input id={id(field)} type="datetime-local" value={toLocalInput(values[field.key])} onChange={event => set(field.key, fromLocalInput(event.target.value))}/>
             : field.kind === 'date' ? <input id={id(field)} type="date" value={values[field.key] ?? ''} onChange={event => set(field.key, event.target.value)}/>
-            : field.kind === 'file' ? <input id={id(field)} type="file" multiple accept="application/pdf,image/*,.dwg,.xlsx" onChange={event => set(field.key, Array.from(event.target.files ?? []).map(file => file.name).join(', '))}/>
             : <input id={id(field)} inputMode={field.kind === 'amount' ? 'numeric' : undefined} value={values[field.key] ?? ''} placeholder={field.placeholder} onChange={event => set(field.key, event.target.value)}/>}
-        </Field>
+        </Field>}
         {field.kind === 'amount' && parseAmount(values[field.key]) > 0 && <p className="mt-1 text-[11px] text-slate-500">{formatINR(parseAmount(values[field.key]))}</p>}
       </div>)}
     </fieldset>

@@ -10,7 +10,7 @@
  * The demo clock starts Monday 16 Nov 2026, 10:00 IST.
  */
 import { CHECKLIST_ITEMS } from '../lib/checklist'
-import { PHASES, requirementsFromSales, signOffBy } from '../lib/rules'
+import { customerApprovalCompletes, PHASES, requirementsFromSales, signOffBy } from '../lib/rules'
 import { teamReference } from '../lib/utils'
 import type {
   Activity, ArchitectureState, CheckpointId, Comment, Customer, Estimate, PackageType, PhaseId, Project, SalesBrief,
@@ -163,7 +163,7 @@ const projectRows: ProjectRow[] = [
   { journeyId: 'KX-2026-000178', name: 'Simran Dhillon', city: 'Zirakpur', pincode: '140603', locality: 'Dhakoli', architect: 'a-nikhil', salesOwner: 'Ishaan Bhatia', budget: '₹1–1.5 Cr', size: '1,500–2,000 sq ft', propertyType: 'Independent House', receivedAt: ist('2026-10-20', '16:00'), handoverCallAt: ist('2026-10-22', '11:00'), quotation: 1_18_00_000, token: 2_00_000, at: 'p3', lastDoneAt: ist('2026-11-06', '17:00'),
     partial: project => complete(project, 's3a', ist('2026-11-12', '15:00'), project.architectId) },
   { journeyId: 'KX-2026-000171', name: 'Ankit Mittal', city: 'Chandigarh', pincode: '160020', locality: 'Sector 33', architect: 'a-farhan', salesOwner: 'Manish Kohli', budget: '₹2–3 Cr', size: '2,500–3,000 sq ft', propertyType: 'Independent House', receivedAt: ist('2026-09-25', '12:00'), handoverCallAt: ist('2026-09-27', '11:00'), quotation: 2_60_00_000, token: 2_00_000, at: 'cp1', lastDoneAt: ist('2026-11-12', '17:00'),
-    partial: project => askSignOff(project, 'cp1', ist('2026-11-14', '16:00'), 'Customer approved Design B (rev 3) at our office.') },
+    partial: project => approveByCustomer(project, 'cp1', ist('2026-11-14', '16:00'), 'Customer approved Design B (rev 3) at our office.') },
   { journeyId: 'KX-2026-000165', name: 'Meenakshi Iyer', city: 'Gurugram', pincode: '122011', locality: 'Sector 57', architect: 'a-nikhil', salesOwner: 'Manish Kohli', budget: '₹4 Cr+', size: '3,500+ sq ft', propertyType: 'Duplex Villa', receivedAt: ist('2026-09-10', '12:00'), handoverCallAt: ist('2026-09-12', '11:00'), quotation: 4_40_00_000, token: 3_00_000, at: 'p7', lastDoneAt: ist('2026-11-08', '17:00'),
     partial: project => {
       complete(project, 's7a', ist('2026-11-11', '17:00'), project.architectId)
@@ -225,6 +225,22 @@ function askSignOff(project: Project, checkpoint: CheckpointId, at: string, note
   project.activities.unshift({ id: id('ACT'), type: 'Sign-off requested', description: `${PHASES.find(phase => phase.checkpoint === checkpoint)!.label}: ${note}`, actor: userName(project.architectId), createdAt: at })
 }
 
+/** The customer approved checkpoint 1 or 3, which completes it (CRM corrections, item 9). */
+function approveByCustomer(project: Project, checkpoint: CheckpointId, at: string, note: string) {
+  const architect = userName(project.architectId)
+  const phase = PHASES.find(item => item.checkpoint === checkpoint)!
+  project.checkpoints[checkpoint] = {
+    returns: [],
+    customerApproval: { at: shift(at, -1), mode: 'In person', notes: note, recordedBy: architect },
+    signedOff: { at, by: architect, note: '', byCustomer: true },
+  }
+  project.activities.unshift(
+    { id: id('ACT'), type: 'Customer approval', description: `${phase.label}: customer approved (In person).`, actor: architect, createdAt: shift(at, -1) },
+    { id: id('ACT'), type: 'Checkpoint complete', description: `${phase.label}: ${phase.title}. The customer approved it, so the next stage is open.`, actor: architect, createdAt: at },
+  )
+  project.activities.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
 function buildProject(row: ProjectRow): Project {
   const architect = userName(row.architect)
   const customer = customerOf(row)
@@ -252,6 +268,10 @@ function buildProject(row: ProjectRow): Project {
   for (let index = 0; index < stop; index += 1) {
     const phase = PHASES[index]
     const at = new Date(start + gap * index).toISOString()
+    if (phase.checkpoint && customerApprovalCompletes(project, phase.checkpoint)) {
+      approveByCustomer(project, phase.checkpoint, at, phase.checkpoint === 'cp1' ? 'Approved the revised Design A.' : 'Accepted the final quotation and specifications.')
+      continue
+    }
     if (phase.checkpoint) {
       const signer = signOffBy(project, phase.checkpoint, users) === 'head' ? 'a-leena' : 'a-farhan'
       const record = { returns: [] as { at: string; by: string; reason: string }[] }

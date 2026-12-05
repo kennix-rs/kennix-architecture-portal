@@ -84,6 +84,19 @@ describe('Architecture portal', () => {
     expect(within(screen.getByRole('region', { name: /^Checkpoint 1:/ })).getByText('Locked')).toBeInTheDocument()
   })
 
+  it('adds and removes files on a stage’s file fields', async () => {
+    renderAt('/projects/KX-2026-000196', 'a-nikhil')
+    const stage5 = await screen.findByRole('region', { name: 'Stage 5: Preparation of two architectural designs' })
+    const plans = within(stage5).getByRole('group', { name: /Design A: floor plans/ })
+    expect(within(plans).getByText('Design-A-floor-plans.pdf')).toBeInTheDocument()
+    fireEvent.change(within(plans).getByLabelText('Design A: floor plans'), { target: { files: [new File(['x'], 'Design-A-rev2.pdf', { type: 'application/pdf' })] } })
+    expect(await within(plans).findByText('Design-A-rev2.pdf')).toBeInTheDocument()
+    expect(within(plans).getByText('Design-A-floor-plans.pdf')).toBeInTheDocument()
+    fireEvent.click(within(plans).getByRole('button', { name: 'Remove Design-A-floor-plans.pdf' }))
+    expect(within(plans).queryByText('Design-A-floor-plans.pdf')).not.toBeInTheDocument()
+    expect(within(plans).getByText('Design-A-rev2.pdf')).toBeInTheDocument()
+  })
+
   it('shows the requirement checklist with what Sales already recorded', async () => {
     renderAt('/projects/KX-2026-000184?tab=requirements', 'a-shreya')
     expect(await screen.findByText('Customer requirement checklist')).toBeInTheDocument()
@@ -92,12 +105,15 @@ describe('Architecture portal', () => {
     expect(screen.getByRole('button', { name: /Mark stage 2 done/ })).toBeInTheDocument()
   })
 
-  it('lets a Team Lead sign off an architect’s checkpoint but not their own', async () => {
+  it('lets a Team Lead sign off an architect’s checkpoint; customer-approved ones need no sign-off', async () => {
     renderAt('/approvals', 'a-farhan')
     const row = (await screen.findByText('Arvind Saini')).closest('tr')!
     expect(within(row).getByText('You')).toBeInTheDocument()
-    const own = screen.getByText('Ankit Mittal').closest('tr')!
-    expect(within(own).getByText('Head of Architecture')).toBeInTheDocument()
+    // Rohit Bhalla's final quotation is 24% off the rough one, so checkpoint 3 waits for the Head.
+    const head = screen.getByText('Rohit Bhalla').closest('tr')!
+    expect(within(head).getByText('Head of Architecture')).toBeInTheDocument()
+    // Ankit Mittal's customer approved checkpoint 1, so nobody signs it off: it isn't in the queue.
+    expect(screen.queryByText('Ankit Mittal')).not.toBeInTheDocument()
     cleanup()
     renderAt('/projects/KX-2026-000161?tab=stages', 'a-farhan')
     expect(await screen.findByRole('button', { name: /Sign off/ })).toBeInTheDocument()

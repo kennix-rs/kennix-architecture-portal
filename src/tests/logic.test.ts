@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createInitialState, previewUsers, SALES_DEMO_JOURNEYS } from '../data/fixtures'
-import { CHECKLIST, CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
+import { CHECKLIST, CHECKLIST_ITEMS, formatDateAnswer, isoDate, requirementsMissing } from '../lib/checklist'
 import {
-  canSignOff, currentPhase, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
+  canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
 } from '../lib/rules'
 import { ArchitectureError, LocalArchitectureService, STORAGE_KEY } from '../services/architectureService'
 import type { Project } from '../types'
@@ -59,7 +59,7 @@ describe('Architecture demo data', () => {
   it('has a project at every part of the flow, with consistent dates', () => {
     const at = Object.fromEntries(state.projects.map(item => [item.journeyId, currentPhase(item)?.id ?? 'handed']))
     expect(at).toMatchObject({
-      'KX-2026-000190': 'p1', 'KX-2026-000184': 'p2', 'KX-2026-000178': 'p3', 'KX-2026-000196': 'p5', 'KX-2026-000171': 'cp1', 'KX-2026-000165': 'p7',
+      'KX-2026-000190': 'p1', 'KX-2026-000184': 'p2', 'KX-2026-000178': 'p3', 'KX-2026-000196': 'p5', 'KX-2026-000171': 'p7', 'KX-2026-000165': 'p7',
       'KX-2026-000161': 'cp2', 'KX-2026-000158': 'cp3', 'KX-2026-000152': 'p12', 'KX-2026-000147': 'p14', 'KX-2026-000139': 'handed',
     })
     for (const item of state.projects) {
@@ -179,19 +179,19 @@ describe('approval checkpoints', () => {
   })
 
   it('needs the Head for a Team Lead’s own project', async () => {
-    // Ankit Mittal (171) is Farhan's own project.
+    // Ankit Mittal (171) is Farhan's own project: checkpoints 2 and 4 go to the Head.
     const ankit = await project('KX-2026-000171')
-    expect(signOffBy(ankit, 'cp1', previewUsers)).toBe('head')
-    expect(canSignOff(farhan, ankit, 'cp1', previewUsers)).toBe(false)
-    await refused(service.signOff('KX-2026-000171', 'cp1', '', farhan), /can’t sign off your own/)
-    await service.signOff('KX-2026-000171', 'cp1', '', leena)
-    expect(currentPhase(await project('KX-2026-000171'))!.id).toBe('p7')
+    expect(signOffBy(ankit, 'cp2', previewUsers)).toBe('head')
+    expect(canSignOff(farhan, ankit, 'cp2', previewUsers)).toBe(false)
+    expect(canSignOff(leena, ankit, 'cp2', previewUsers)).toBe(true)
   })
 
   it('needs the Head when the final quotation is more than 20% from the rough one', async () => {
-    // Rohit Bhalla (158): final quotation 23.9% above the rough quotation.
+    // Rohit Bhalla (158): final quotation 23.9% above the rough quotation, so the customer's approval
+    // alone isn't enough at checkpoint 3.
     const rohit = await project('KX-2026-000158')
     expect(quotationVariance(rohit)).toMatchObject({ outside: true, percent: 23.9 })
+    expect(customerApprovalCompletes(rohit, 'cp3')).toBe(false)
     await refused(service.signOff('KX-2026-000158', 'cp3', '', farhan), /Only the Head of Architecture/)
     await service.sendBack('KX-2026-000158', 'cp3', 'Show the customer the basement cost separately.', leena)
     const back = await project('KX-2026-000158')
@@ -202,15 +202,20 @@ describe('approval checkpoints', () => {
     expect(currentPhase(await project('KX-2026-000158'))!.id).toBe('p11')
   })
 
-  it('needs the customer’s approval before checkpoint 1 or 3 can be requested', async () => {
+  it('opens the next stage once the customer approves checkpoint 1 or 3, with no sign-off (CRM corrections, item 9)', async () => {
     const state = createInitialState()
     const p = state.projects.find(item => item.journeyId === 'KX-2026-000171')!
     p.checkpoints.cp1 = { returns: [] }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    expect(currentPhase(await project('KX-2026-000171'))!.id).toBe('cp1')
     await refused(service.requestSignOff('KX-2026-000171', 'cp1', '', farhan), /Not ready/)
     await service.recordCustomerApproval('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'In person', notes: 'Design B rev 3' }, farhan)
-    await service.requestSignOff('KX-2026-000171', 'cp1', '', farhan)
-    expect((await project('KX-2026-000171')).checkpoints.cp1!.requested).toBeTruthy()
+    const approved = await project('KX-2026-000171')
+    expect(approved.checkpoints.cp1!.signedOff).toMatchObject({ by: 'Farhan Siddiqui', byCustomer: true })
+    expect(currentPhase(approved)!.id).toBe('p7')
+    expect(approved.activities[0]).toMatchObject({ type: 'Checkpoint complete' })
+    // Stage 7 (structural & MEP) is open for the architect straight away.
+    await service.saveStep('KX-2026-000171', 's7a', { engineer: 'Sharma Structural' }, farhan)
   })
 })
 
@@ -244,5 +249,51 @@ describe('stage 14 project manager', () => {
     const data = { meetingAt: '2026-11-16T05:00:00.000Z', projectManager: 'Somebody Else', contractor: 'Shivalik Builders' }
     await expect(service.completeStep('KX-2026-000147', 's14', data, farhan)).rejects.toMatchObject({ missing: ['Project manager (a Project Management team member)'] })
     expect(await service.listProjectManagers()).toEqual(['Rajat Khurana', 'Sahil Grover'])
+  })
+})
+
+describe('requirement dates (CRM corrections, item 8)', () => {
+  const complete = () => Object.fromEntries(CHECKLIST_ITEMS.filter(item => item.required).map(item => [item.key, item.example ?? 'Yes']))
+
+  it('asks for the start and completion dates as dates', () => {
+    expect(CHECKLIST_ITEMS.find(item => item.key === 'A6')?.kind).toBe('date')
+    expect(CHECKLIST_ITEMS.find(item => item.key === 'A7')).toMatchObject({ kind: 'date', notBefore: 'A6' })
+    expect(requirementsMissing(complete())).toEqual([])
+  })
+
+  it('reads older typed answers and shows every date one way', () => {
+    expect(isoDate('2027-04-01')).toBe('2027-04-01')
+    expect(isoDate('Apr 2027')).toBe('2027-04-01')
+    expect(isoDate('15 March 2028')).toBe('2028-03-15')
+    expect(isoDate('2027-02-30')).toBe('')
+    expect(isoDate('2028-02-29')).toBe('2028-02-29')
+    expect(isoDate('0002-04-01')).toBe('') // a year still being typed
+    expect(isoDate('soon')).toBe('')
+    expect(formatDateAnswer('2027-04-01')).toBe('1 Apr 2027')
+    expect(formatDateAnswer('Mar 2028')).toBe('1 Mar 2028')
+  })
+
+  it('refuses a date that is not a date, or a completion before the start', () => {
+    expect(requirementsMissing({ ...complete(), A6: 'next spring' })).toEqual(['A6 Expected construction start date (pick a date)'])
+    expect(requirementsMissing({ ...complete(), A6: '2027-04-01', A7: '2027-03-31' })).toEqual(['A7 Expected completion date (not before the expected construction start date)'])
+    expect(requirementsMissing({ ...complete(), A6: '2027-04-01', A7: '2027-04-01' })).toEqual([])
+  })
+})
+
+describe('uploaded files (CRM corrections, item 10)', () => {
+  it('keeps uploaded files as references a comma-separated value can hold', async () => {
+    const { fileNames, fileRef, parseFiles } = await import('../lib/files')
+    const id = '0b7c2f1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b'
+    const ref = fileRef(id, 'Plan, rev 3.pdf')
+    expect(ref).not.toContain(',')
+    expect(parseFiles(`${ref}, Design-A-elevation.jpg`, '')).toEqual([{ id, name: 'Plan, rev 3.pdf' }, { id: '', name: 'Design-A-elevation.jpg' }])
+    expect(fileNames(`${ref}, Old.pdf`)).toBe('Plan, rev 3.pdf, Old.pdf')
+    expect(parseFiles(undefined, '  ')).toEqual([])
+  })
+
+  it('keeps the file name in the preview, where there is nothing to open', async () => {
+    const service = new LocalArchitectureService()
+    expect(await service.uploadFile('KX-2026-000196', new File(['x'], 'Design-A-rev2.pdf'))).toBe('Design-A-rev2.pdf')
+    await expect(service.fileLink('0b7c2f1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b')).rejects.toThrow(ArchitectureError)
   })
 })
