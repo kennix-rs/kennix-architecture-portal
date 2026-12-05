@@ -5,7 +5,7 @@
  * the rest can be left blank or answered later in the customer discussions.
  */
 
-export type ItemKind = 'text' | 'long' | 'choice' | 'yesno'
+export type ItemKind = 'text' | 'long' | 'choice' | 'yesno' | 'date'
 
 export interface ChecklistItem {
   key: string
@@ -15,6 +15,8 @@ export interface ChecklistItem {
   required?: boolean
   /** Placeholder, also used by the demo data as a sample answer. */
   example?: string
+  /** For a date: the item whose date this one can't be before. */
+  notBefore?: string
 }
 
 export interface ChecklistSection {
@@ -28,6 +30,7 @@ const YES_NO = ['Yes', 'No'] as const
 const text = (key: string, label: string, example: string, required = false): ChecklistItem => ({ key, label, kind: 'text', example, required })
 const long = (key: string, label: string, example: string, required = false): ChecklistItem => ({ key, label, kind: 'long', example, required })
 const choice = (key: string, label: string, options: readonly string[], required = false): ChecklistItem => ({ key, label, kind: 'choice', options, required })
+const date = (key: string, label: string, example: string, required = false, notBefore?: string): ChecklistItem => ({ key, label, kind: 'date', example, required, ...(notBefore ? { notBefore } : {}) })
 const yesNo = (key: string, label: string, required = false): ChecklistItem => ({ key, label, kind: 'yesno', options: YES_NO, required })
 
 export const ARCHITECTURAL_STYLES = ['Modern', 'Traditional', 'Classical', 'Minimalist', 'Luxury', 'Tropical'] as const
@@ -39,8 +42,8 @@ export const CHECKLIST: ChecklistSection[] = [
     choice('A3', 'Type of construction', ['Independent house', 'Villa', 'Duplex', 'Apartment', 'Farmhouse'], true),
     choice('A4', 'Purpose', ['Self-occupation', 'Rental', 'Investment', 'Commercial use'], true),
     text('A5', 'Total construction budget', '₹2.5 Cr', true),
-    text('A6', 'Expected construction start date', 'Apr 2027', true),
-    text('A7', 'Expected completion date', 'Mar 2028', true),
+    date('A6', 'Expected construction start date', '2027-04-01', true),
+    date('A7', 'Expected completion date', '2028-03-31', true, 'A6'),
     text('A8', 'Primary decision-maker and authorized approver', 'Customer and spouse', true),
   ] },
   { id: 'B', title: 'Land & property details', items: [
@@ -182,7 +185,58 @@ export function sectionProgress(section: ChecklistSection, answers: Record<strin
   return { answered, total: section.items.length, requiredMissing }
 }
 
-/** Required checklist items still blank, as "A5 Total construction budget". */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/**
+ * A date answer as YYYY-MM-DD (CRM corrections, item 8: dates are picked, in one format). Older answers
+ * typed as "Apr 2027" or "1 Apr 2027" read as that day (the 1st when no day was given); anything else
+ * reads as blank. The backend reads them the same way (kennix/architecture/rules.py).
+ */
+export function isoDate(value: string | undefined): string {
+  const text = (value ?? '').trim()
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (iso) return validDay(+iso[1], +iso[2], +iso[3]) ? text : ''
+  const words = /^(?:(\d{1,2})\s+)?([a-z]{3})[a-z]*\.?,?\s+(\d{4})$/i.exec(text)
+  if (!words) return ''
+  const month = MONTHS.indexOf(words[2].toLowerCase()) + 1
+  const day = words[1] ? +words[1] : 1
+  if (!month || !validDay(+words[3], month, day)) return ''
+  return `${words[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+// A real calendar day in a sensible year (a half-typed year such as 0002 isn't one).
+function validDay(year: number, month: number, day: number) {
+  if (year < 1900 || year > 2999 || month < 1 || month > 12 || day < 1) return false
+  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+/** "2027-04-01" → "1 Apr 2027", the one way dates are shown. */
+export function formatDateAnswer(value: string): string {
+  const iso = isoDate(value)
+  if (!iso) return value
+  const [year, month, day] = iso.split('-').map(Number)
+  return `${day} ${MONTHS[month - 1][0].toUpperCase()}${MONTHS[month - 1].slice(1)} ${year}`
+}
+
+/** An answer as it is shown: dates as "1 Apr 2027", everything else as typed. */
+export function answerText(item: ChecklistItem, value: string): string {
+  return item.kind === 'date' ? formatDateAnswer(value) : value
+}
+
+/**
+ * What still stops the checklist, as "A5 Total construction budget": required items still blank, a
+ * date that isn't a date, and a date before the one it follows (completion before the start).
+ */
 export function requirementsMissing(answers: Record<string, string>) {
-  return CHECKLIST_ITEMS.filter(item => item.required && !(answers[item.key] ?? '').trim()).map(item => `${item.key} ${item.label}`)
+  const problems: string[] = []
+  for (const item of CHECKLIST_ITEMS) {
+    const value = (answers[item.key] ?? '').trim()
+    if (!value) { if (item.required) problems.push(`${item.key} ${item.label}`); continue }
+    if (item.kind !== 'date') continue
+    if (!isoDate(value)) { problems.push(`${item.key} ${item.label} (pick a date)`); continue }
+    const before = item.notBefore ? CHECKLIST_ITEMS.find(other => other.key === item.notBefore) : undefined
+    const start = before ? isoDate(answers[before.key]) : ''
+    if (before && start && isoDate(value) < start) problems.push(`${item.key} ${item.label} (not before the ${before.label.toLowerCase()})`)
+  }
+  return problems
 }

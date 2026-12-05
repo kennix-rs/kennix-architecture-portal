@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createInitialState, previewUsers, SALES_DEMO_JOURNEYS } from '../data/fixtures'
-import { CHECKLIST, CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
+import { CHECKLIST, CHECKLIST_ITEMS, formatDateAnswer, isoDate, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, currentPhase, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
 } from '../lib/rules'
@@ -244,5 +244,33 @@ describe('stage 14 project manager', () => {
     const data = { meetingAt: '2026-11-16T05:00:00.000Z', projectManager: 'Somebody Else', contractor: 'Shivalik Builders' }
     await expect(service.completeStep('KX-2026-000147', 's14', data, farhan)).rejects.toMatchObject({ missing: ['Project manager (a Project Management team member)'] })
     expect(await service.listProjectManagers()).toEqual(['Rajat Khurana', 'Sahil Grover'])
+  })
+})
+
+describe('requirement dates (CRM corrections, item 8)', () => {
+  const complete = () => Object.fromEntries(CHECKLIST_ITEMS.filter(item => item.required).map(item => [item.key, item.example ?? 'Yes']))
+
+  it('asks for the start and completion dates as dates', () => {
+    expect(CHECKLIST_ITEMS.find(item => item.key === 'A6')?.kind).toBe('date')
+    expect(CHECKLIST_ITEMS.find(item => item.key === 'A7')).toMatchObject({ kind: 'date', notBefore: 'A6' })
+    expect(requirementsMissing(complete())).toEqual([])
+  })
+
+  it('reads older typed answers and shows every date one way', () => {
+    expect(isoDate('2027-04-01')).toBe('2027-04-01')
+    expect(isoDate('Apr 2027')).toBe('2027-04-01')
+    expect(isoDate('15 March 2028')).toBe('2028-03-15')
+    expect(isoDate('2027-02-30')).toBe('')
+    expect(isoDate('2028-02-29')).toBe('2028-02-29')
+    expect(isoDate('0002-04-01')).toBe('') // a year still being typed
+    expect(isoDate('soon')).toBe('')
+    expect(formatDateAnswer('2027-04-01')).toBe('1 Apr 2027')
+    expect(formatDateAnswer('Mar 2028')).toBe('1 Mar 2028')
+  })
+
+  it('refuses a date that is not a date, or a completion before the start', () => {
+    expect(requirementsMissing({ ...complete(), A6: 'next spring' })).toEqual(['A6 Expected construction start date (pick a date)'])
+    expect(requirementsMissing({ ...complete(), A6: '2027-04-01', A7: '2027-03-31' })).toEqual(['A7 Expected completion date (not before the expected construction start date)'])
+    expect(requirementsMissing({ ...complete(), A6: '2027-04-01', A7: '2027-04-01' })).toEqual([])
   })
 })
