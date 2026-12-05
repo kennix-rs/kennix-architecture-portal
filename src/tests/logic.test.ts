@@ -279,3 +279,21 @@ describe('requirement dates (CRM corrections, item 8)', () => {
     expect(requirementsMissing({ ...complete(), A6: '2027-04-01', A7: '2027-04-01' })).toEqual([])
   })
 })
+
+describe('uploaded files (CRM corrections, item 10)', () => {
+  it('keeps uploaded files as references a comma-separated value can hold', async () => {
+    const { fileNames, fileRef, parseFiles } = await import('../lib/files')
+    const id = '0b7c2f1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b'
+    const ref = fileRef(id, 'Plan, rev 3.pdf')
+    expect(ref).not.toContain(',')
+    expect(parseFiles(`${ref}, Design-A-elevation.jpg`, '')).toEqual([{ id, name: 'Plan, rev 3.pdf' }, { id: '', name: 'Design-A-elevation.jpg' }])
+    expect(fileNames(`${ref}, Old.pdf`)).toBe('Plan, rev 3.pdf, Old.pdf')
+    expect(parseFiles(undefined, '  ')).toEqual([])
+  })
+
+  it('keeps the file name in the preview, where there is nothing to open', async () => {
+    const service = new LocalArchitectureService()
+    expect(await service.uploadFile('KX-2026-000196', new File(['x'], 'Design-A-rev2.pdf'))).toBe('Design-A-rev2.pdf')
+    await expect(service.fileLink('0b7c2f1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b')).rejects.toThrow(ArchitectureError)
+  })
+})
