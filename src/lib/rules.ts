@@ -223,10 +223,14 @@ export function isHandedOver(project: Project) {
   return !!project.handedOver
 }
 
-/** Short stage name for badges: "Stage 3 · 3A done", "Checkpoint 1 · awaiting sign-off", "Handed over". */
+/**
+ * Short stage name for badges: "Stage 3 · 3A done", "Checkpoint 1 · customer approval" (the customer's
+ * approval completes it), "Checkpoint 2 · awaiting sign-off", "Handed over".
+ */
 export function stageLabel(project: Project) {
   const phase = currentPhase(project)
   if (!phase) return 'Handed over to PM'
+  if (phase.checkpoint && customerApprovalCompletes(project, phase.checkpoint)) return `${phase.label} · customer approval`
   if (phase.checkpoint) return `${phase.label} · ${project.checkpoints[phase.checkpoint]?.requested ? 'awaiting sign-off' : 'to request'}`
   if (phase.steps.length > 1) {
     const done = phase.steps.filter(step => isStepDone(project, step)).map(step => stepById(step).code)
@@ -292,6 +296,15 @@ export function stepBlocker(step: StepId, data: Record<string, string>) {
 
 export function needsCustomerApproval(checkpoint: CheckpointId) {
   return CHECKPOINT_RULES[checkpoint].customerApproval
+}
+
+/**
+ * CRM corrections, item 9: the customer's approval completes checkpoints 1 and 3 by itself, so the next
+ * stage opens without a Team Lead's sign-off. Only a final quotation more than ±20% away from the rough
+ * one still goes to the Head of Architecture. The backend has the same rule.
+ */
+export function customerApprovalCompletes(project: Project, checkpoint: CheckpointId) {
+  return needsCustomerApproval(checkpoint) && !(checkpoint === 'cp3' && quotationVariance(project)?.outside)
 }
 
 /** What the architect must have before asking for sign-off. */

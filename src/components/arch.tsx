@@ -1,8 +1,9 @@
-import { Check, FileText } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { awaitingSignOff, currentPhase, estimateStatus, isPhaseDone, PHASES, stageLabel, type EstimateStatus } from '../lib/rules'
 import { cn } from '../lib/utils'
 import type { Estimate, Project } from '../types'
+import { FileList } from './files'
 import { Badge } from './ui'
 
 export function StageBadge({ project }: { project: Project }) {
@@ -44,9 +45,9 @@ export function Fact({ label, value }: { label: string; value: ReactNode }) {
   return <div className="min-w-0"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</dd></div>
 }
 
+/** Files in a value; uploaded ones open on click (CRM corrections, item 10). */
 export function FileName({ name }: { name: string }) {
-  if (!name) return <>—</>
-  return <span className="inline-flex flex-wrap items-center gap-1.5">{name.split(/,\s*/).map(file => <span key={file} className="inline-flex items-center gap-1"><FileText size={13} className="shrink-0 text-teal-600"/>{file}</span>)}</span>
+  return <FileList value={name}/>
 }
 
 /** The 18 phases (14 stages and 4 checkpoints) as a strip; the current one is highlighted. */

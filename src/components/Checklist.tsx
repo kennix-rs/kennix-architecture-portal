@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { CHECKLIST, CHECKLIST_ITEMS, sectionProgress, type ChecklistItem } from '../lib/checklist'
+import { answerText, CHECKLIST, CHECKLIST_ITEMS, isoDate, sectionProgress, type ChecklistItem } from '../lib/checklist'
 import { Card } from './ui'
 
 /**
@@ -29,13 +29,20 @@ export function ChecklistSections({ answers, onChange, disabled, fromSales }: {
         <span className="mr-1.5 text-slate-400">{item.key.slice(1)}.</span>{item.label}{item.required && <b className="text-red-600" aria-hidden="true"> *</b>}
         {fromSales[item.key] && <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-blue-700">From Sales</span>}
       </label>
-      <Answer item={item} value={answers[item.key] ?? ''} onChange={value => onChange(item.key, value)} disabled={disabled}/>
+      <Answer item={item} value={answers[item.key] ?? ''} answers={answers} onChange={value => onChange(item.key, value)} disabled={disabled}/>
     </div>)}</div>
   </Card>)}</>
 }
 
-function Answer({ item, value, onChange, disabled }: { item: ChecklistItem; value: string; onChange: (value: string) => void; disabled: boolean }) {
+function Answer({ item, value, answers, onChange, disabled }: { item: ChecklistItem; value: string; answers: Record<string, string>; onChange: (value: string) => void; disabled: boolean }) {
   const id = `req-${item.key}`
+  if (item.kind === 'date') {
+    // A picked date, kept as YYYY-MM-DD and shown as "1 Apr 2027" everywhere else. The browser owns the
+    // field while a date is typed: a controlled date field is reset by React mid-entry (half a year).
+    // The max keeps the year to 4 digits (without it the browser takes 6 and typing runs on).
+    const min = (item.notBefore && isoDate(answers[item.notBefore])) || '1900-01-01'
+    return <input id={id} type="date" className="input max-w-56" defaultValue={isoDate(value)} min={min} max="2999-12-31" disabled={disabled} onChange={event => onChange(event.target.value)}/>
+  }
   if (item.kind === 'yesno' || (item.kind === 'choice' && item.options!.length <= 4)) {
     return <div role="radiogroup" aria-labelledby={id} className="choice-group">
       {item.options!.map(option => <label key={option} className="choice"><input id={option === item.options![0] ? id : undefined} type="radio" name={id} checked={value === option} disabled={disabled} onChange={() => onChange(option)}/>{option}</label>)}
@@ -61,7 +68,7 @@ export function ChecklistSummary({ answers }: { answers: Record<string, string> 
       <dl className="px-5 pb-4">
         {answered.map(item => <div key={item.key} className="grid gap-0.5 border-b border-slate-100 py-2 last:border-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:gap-4">
           <dt className="text-[11px] text-slate-500"><span className="mr-1 text-slate-400">{item.key.slice(1)}.</span>{item.label}</dt>
-          <dd className="break-words text-xs font-semibold text-slate-800">{answers[item.key]}</dd>
+          <dd className="break-words text-xs font-semibold text-slate-800">{answerText(item, answers[item.key])}</dd>
         </div>)}
         {answered.length < section.items.length && <p className="pt-2 text-[11px] text-slate-400">{section.items.length - answered.length} not answered yet</p>}
       </dl>
