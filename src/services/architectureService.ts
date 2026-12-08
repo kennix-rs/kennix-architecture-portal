@@ -7,9 +7,10 @@ import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
   openRejection, signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
+import { canDecideDiscount, describeDiscount, discountError } from '../lib/pricing'
 import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
-import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
+import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, Estimate, Project, StepId, User } from '../types'
 import { ApiArchitectureService, type PaymentInput, type QuotationInput } from './apiArchitectureService'
 import { ArchitectureError } from './errors'
 
@@ -120,6 +121,36 @@ export class LocalArchitectureService {
       if (!update) estimate.requirementCall.done = { at, by: actor.name }
       const count = Object.keys(cleaned).length
       this.log(estimate, actor, update ? 'Client requirement updated' : 'Client requirement submitted', `${count} of ${CHECKLIST_ITEMS.length} checklist items answered (sections A–I).${update ? '' : ' Requirement call done.'}`)
+    })
+  }
+
+  /** Ask for a package or commission discount on the price (CRM corrections 2, item 16). */
+  async requestDiscount(journeyId: string, input: { kind: Discount['kind']; type: Discount['type']; value: number; reason: string }, actor: User) {
+    this.change(state => {
+      const estimate = this.estimate(state, journeyId, actor)
+      const error = discountError(estimate, input)
+      if (error) throw new ArchitectureError(error)
+      const discount: Discount = {
+        id: makeId('DSC'), kind: input.kind, type: input.type, value: input.value, reason: input.reason.trim(), team: 'Architecture',
+        requestedById: actor.id, requestedBy: actor.name, requestedAt: now().toISOString(), status: 'Pending',
+      }
+      estimate.pricing = { discounts: [...(estimate.pricing?.discounts ?? []), discount] }
+      this.log(estimate, actor, 'Discount requested', `${discount.kind === 'package' ? 'Package' : 'Commission'} discount: ${describeDiscount(discount)}. ${discount.reason}`)
+    })
+  }
+
+  /** The architect's Team Lead or the Head approves or rejects it. */
+  async decideDiscount(journeyId: string, discountId: string, approve: boolean, note: string, actor: User) {
+    this.change(state => {
+      const estimate = this.estimate(state, journeyId, actor)
+      const discount = estimate.pricing?.discounts.find(item => item.id === discountId)
+      if (!discount) throw new ArchitectureError('Discount request not found')
+      if (discount.status !== 'Pending') throw new ArchitectureError('This discount has already been decided')
+      if (discount.requestedById === actor.id) throw new ArchitectureError('You can’t approve your own discount')
+      if (!canDecideDiscount(actor, discount, previewUsers)) throw new ArchitectureError('Only the requester’s Team Lead or Manager, or the Super Admin, can decide')
+      if (!approve && note.trim().length < 5) throw new ArchitectureError('Say why the discount is rejected')
+      Object.assign(discount, { status: approve ? 'Approved' : 'Rejected', decidedBy: actor.name, decidedAt: now().toISOString(), note: note.trim() })
+      this.log(estimate, actor, approve ? 'Discount approved' : 'Discount rejected', `${discount.kind === 'package' ? 'Package' : 'Commission'} discount: ${describeDiscount(discount)}${note.trim() ? `. ${note.trim()}` : ''}`)
     })
   }
 

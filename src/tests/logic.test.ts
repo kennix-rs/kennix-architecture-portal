@@ -4,6 +4,7 @@ import { CHECKLIST, CHECKLIST_ITEMS, formatDateAnswer, isoDate, requirementsMiss
 import {
   canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, openRejection, paymentSummary, PHASES, quotationVariance, rejectedCases, signOffBy, stageLabel, STEPS, visibleWork,
 } from '../lib/rules'
+import { canDecideDiscount, priceOf } from '../lib/pricing'
 import { ArchitectureError, LocalArchitectureService, STORAGE_KEY } from '../services/architectureService'
 import type { Project } from '../types'
 
@@ -328,5 +329,19 @@ describe('uploaded files (CRM corrections, item 10)', () => {
     const service = new LocalArchitectureService()
     expect(await service.uploadFile('KX-2026-000196', new File(['x'], 'Design-A-rev2.pdf'))).toBe('Design-A-rev2.pdf')
     await expect(service.fileLink('0b7c2f1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b')).rejects.toThrow(ArchitectureError)
+  })
+})
+
+describe('project price and discounts (CRM corrections 2, item 16)', () => {
+  it('shows the 9.2% commission and applies an architect’s discount once their Team Lead approves', async () => {
+    const ritu = await estimate('KX-2026-000205')
+    expect(priceOf(ritu)).toMatchObject({ base: 4_000_000, commission: 368_000, total: 4_368_000 })
+    await service.requestDiscount('KX-2026-000205', { kind: 'package', type: 'amount', value: 100000, reason: 'Simpler elevation' }, nikhil)
+    const [discount] = (await estimate('KX-2026-000205')).pricing!.discounts
+    expect(canDecideDiscount(farhan, discount, previewUsers)).toBe(true)
+    expect(canDecideDiscount(shreya, discount, previewUsers)).toBe(false)
+    await expect(service.decideDiscount('KX-2026-000205', discount.id, true, '', nikhil)).rejects.toThrow('your own discount')
+    await service.decideDiscount('KX-2026-000205', discount.id, true, '', farhan)
+    expect(priceOf(await estimate('KX-2026-000205'))).toMatchObject({ packageCost: 3_900_000, commission: 358_800, total: 4_258_800 })
   })
 })

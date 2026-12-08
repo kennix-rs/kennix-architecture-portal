@@ -6,7 +6,7 @@
  * itself, and the token payment in Sales opens the project.
  */
 import { previewUsers } from '../data/fixtures'
-import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, StepId, User } from '../types'
+import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, StepId, User } from '../types'
 import { ArchitectureError } from './errors'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:8000/api/v1'
@@ -142,6 +142,16 @@ export class ApiArchitectureService {
   async submitClientRequirement(journeyId: string, answers: Record<string, string>, actor: User) {
     void actor
     await request('POST', estimate(journeyId, 'requirement/submit/'), { answers })
+  }
+
+  async requestDiscount(journeyId: string, input: { kind: Discount['kind']; type: Discount['type']; value: number; reason: string }, actor: User) {
+    void actor
+    await request('POST', estimate(journeyId, 'discounts/'), input)
+  }
+
+  async decideDiscount(journeyId: string, discountId: string, approve: boolean, note: string, actor: User) {
+    void actor
+    await request('POST', estimate(journeyId, `discounts/${discountId}/decide/`), { approve, note })
   }
 
   async uploadQuotation(journeyId: string, input: QuotationInput, actor: User) {

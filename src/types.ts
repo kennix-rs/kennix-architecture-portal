@@ -81,6 +81,27 @@ export interface RoughQuotation {
   uploadedAt: string
 }
 
+/**
+ * A discount on the project price (CRM corrections 2, item 16): on the package (a percentage or an
+ * amount) or on KENNIX's 9.2% commission (a percentage). One record with Sales; it applies once the
+ * requester's Team Lead (or the Head), or the Super Admin, approves it.
+ */
+export interface Discount {
+  id: string
+  kind: 'package' | 'commission'
+  type: 'percent' | 'amount'
+  value: number
+  reason: string
+  team: 'Sales' | 'Architecture'
+  requestedById: string
+  requestedBy: string
+  requestedAt: string
+  status: 'Pending' | 'Approved' | 'Rejected'
+  decidedBy?: string
+  decidedAt?: string
+  note?: string
+}
+
 export interface Estimate {
   journeyId: string
   /** Sales handoff reference, KX-SH-<year>-<number>. */
@@ -91,6 +112,8 @@ export interface Estimate {
   interestedAt: string
   customer: Customer
   sales: SalesBrief
+  /** Discount requests (from Sales and the architect) and decisions; the price is worked out from the package. */
+  pricing?: { discounts: Discount[] }
   /**
    * The call with the customer, the architect and Sales that takes the requirements. It is done when
    * the architect submits the Client Requirement form (`done` is when and by whom).
