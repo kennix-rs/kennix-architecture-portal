@@ -1,14 +1,15 @@
-import { BadgeIndianRupee, CheckCircle2, CircleAlert, MessageSquarePlus, Send, ShieldCheck, Undo2, XCircle } from 'lucide-react'
+import { BadgeIndianRupee, BellRing, CheckCircle2, CircleAlert, MessageSquarePlus, MessageSquareWarning, Send, ShieldCheck, Undo2, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import {
-  canSignOff, CHECKPOINT_RULES, checkpointMissing, customerApprovalCompletes, needsCustomerApproval, paymentSummary, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, signOffBy,
+  canSignOff, CHECKPOINT_RULES, checkpointMissing, customerApprovalCompletes, needsCustomerApproval, openRejection, paymentSummary, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, REJECTION_REMINDER_HOURS, signOffBy,
 } from '../../lib/rules'
-import { formatDate, formatINR, fromLocalInput, parseAmount, toLocalInput } from '../../lib/utils'
+import { formatDate, formatINR, fromLocalInput, now, parseAmount, toLocalInput } from '../../lib/utils'
 import { architectureService } from '../../services/architectureService'
-import type { ApprovalMode, CheckpointId, Discussion, Project } from '../../types'
+import type { ApprovalMode, CheckpointId, CustomerRejection, Discussion, Project } from '../../types'
 import { ChoiceGroup, Fact, Missing } from '../arch'
+import { FileList, FileUpload } from '../files'
 import { Badge, Button, Field } from '../ui'
 
 const MODES: ApprovalMode[] = ['In person', 'Video call', 'WhatsApp', 'Email']
@@ -92,7 +93,15 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
   const [mode, setMode] = useState<ApprovalMode>('In person')
   const [approvalNotes, setApprovalNotes] = useState('')
   const [note, setNote] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [rejectedAt, setRejectedAt] = useState('')
+  const [rejectMode, setRejectMode] = useState<ApprovalMode>('In person')
+  const [reason, setReason] = useState('')
+  const [files, setFiles] = useState('')
+  const [resubmitNote, setResubmitNote] = useState('')
   if (!user) return null
+  const rejection = openRejection(record)
+  const hoursOpen = rejection ? Math.max(0, Math.floor((now().getTime() - new Date(rejection.at).getTime()) / 3_600_000)) : 0
   const signer = signOffBy(project, checkpoint, users) === 'head' ? 'the Head of Architecture' : 'a Team Lead'
   const mayDecide = canSignOff(user, project, checkpoint, users)
   const done = !!record?.signedOff
@@ -109,7 +118,39 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
     {checkpoint === 'cp3' && <VarianceNote project={project}/>}
     {checkpoint === 'cp4' && <ul className="grid gap-2 sm:grid-cols-2">{readinessChecks(project).map(check => <li key={check.label} className="flex items-center gap-2 text-xs">{check.ok ? <CheckCircle2 size={14} className="text-green-600"/> : <XCircle size={14} className="text-red-500"/>}{check.label}</li>)}</ul>}
 
-    {needsCustomerApproval(checkpoint) && (record?.customerApproval
+    {record?.rejections?.filter(item => item.resubmitted).map(item => <RejectionNote key={item.at} rejection={item}/>)}
+
+    {rejection && <div className="space-y-3 rounded-lg border-2 border-red-300 bg-red-50 p-3" id="rejected-case">
+      <RejectionNote rejection={rejection}/>
+      <p className="flex items-start gap-1.5 text-[11px] leading-4 text-red-800"><BellRing size={13} className="mt-0.5 shrink-0"/>Open for {hoursOpen} hour{hoursOpen === 1 ? '' : 's'}. The architect and their Team Lead are reminded every {REJECTION_REMINDER_HOURS} working hours until the revised version is re-submitted; the reminders can’t be turned off.</p>
+      {!readOnly && <div className="space-y-3 rounded-lg border border-red-200 bg-white p-3">
+        <span className="block text-xs font-semibold text-slate-700">Re-submit the revised version for the customer’s approval</span>
+        <div className="field" role="group" aria-labelledby={`resubmit-${checkpoint}-label`}>
+          <span id={`resubmit-${checkpoint}-label`}>Revised drawings or documents<b aria-hidden="true"> *</b></span>
+          <FileUpload id={`resubmit-${checkpoint}`} label="Revised drawings or documents" journeyId={project.journeyId} value={files} onChange={setFiles} accept="application/pdf,image/*,.dwg,.dxf,.xlsx,.xls,.docx,.doc"/>
+          <small>The customer sees these files with your note. PDF, images, drawings, sheets or Word; up to 25 MB each.</small>
+        </div>
+        <Field label="What changed, for the customer" required><textarea value={resubmitNote} onChange={event => setResubmitNote(event.target.value)} placeholder="e.g. Kitchen enlarged to 14 × 12 ft; study moved to the first floor"/></Field>
+        <Button variant="gold" onClick={async () => { if (await run(() => architectureService.resubmitToCustomer(project.journeyId, checkpoint, { note: resubmitNote, files }, user), 'Re-submitted to the customer')) { setFiles(''); setResubmitNote('') } }}><Send size={15}/> Re-submit for approval</Button>
+      </div>}
+    </div>}
+
+    {needsCustomerApproval(checkpoint) && !rejection && !record?.customerApproval && !readOnly && !done && <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant={asking ? 'secondary' : 'ghost'} onClick={() => setAsking(false)} aria-pressed={!asking}><CheckCircle2 size={14}/> Customer approved</Button>
+      <Button size="sm" variant={asking ? 'ghost' : 'secondary'} onClick={() => setAsking(true)} aria-pressed={asking}><MessageSquareWarning size={14}/> Customer asked for changes</Button>
+    </div>}
+
+    {needsCustomerApproval(checkpoint) && !rejection && asking && !record?.customerApproval && !readOnly && !done && <div className="space-y-3 rounded-lg border border-red-200 p-3">
+      <span className="block text-xs font-semibold text-slate-700">Record the customer’s request for changes</span>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Asked on" required><input type="datetime-local" value={toLocalInput(rejectedAt)} onChange={event => setRejectedAt(fromLocalInput(event.target.value))}/></Field>
+        <Field label="How" required><select value={rejectMode} onChange={event => setRejectMode(event.target.value as ApprovalMode)}>{MODES.map(item => <option key={item}>{item}</option>)}</select></Field>
+      </div>
+      <Field label="What the customer wants changed" required><textarea value={reason} onChange={event => setReason(event.target.value)}/></Field>
+      <Button size="sm" variant="danger" onClick={async () => { if (await run(() => architectureService.recordCustomerRejection(project.journeyId, checkpoint, { at: rejectedAt, mode: rejectMode, reason }, user), 'Request for changes recorded')) { setReason(''); setAsking(false) } }}><MessageSquareWarning size={14}/> Record request for changes</Button>
+    </div>}
+
+    {needsCustomerApproval(checkpoint) && !rejection && !asking && (record?.customerApproval
       ? <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-xs text-green-900"><strong className="flex items-center gap-1.5"><CheckCircle2 size={14}/> Customer approved · {record.customerApproval.mode} · {formatDate(record.customerApproval.at)}</strong>{record.customerApproval.notes && <p className="mt-1">{record.customerApproval.notes}</p>}<span className="mt-1 block text-[10px] text-green-800">Recorded by {record.customerApproval.recordedBy}</span></div>
       : !readOnly && !done && <div className="space-y-3 rounded-lg border border-slate-200 p-3">
         <span className="block text-xs font-semibold text-slate-700">Record the customer’s approval</span>
@@ -142,5 +183,19 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
         <Field label="Note for the reviewer"><input value={note} onChange={event => setNote(event.target.value)} placeholder="What to look at"/></Field>
         <Button onClick={async () => { if (await run(() => architectureService.requestSignOff(project.journeyId, checkpoint, note, user), 'Sign-off requested')) setNote('') }}><Send size={15}/> Ask for sign-off</Button>
       </div>}
+  </div>
+}
+
+/** One request for changes from the customer, and the architect's re-submission once made. */
+function RejectionNote({ rejection }: { rejection: CustomerRejection }) {
+  return <div className={`text-xs ${rejection.resubmitted ? 'rounded-lg bg-slate-50 p-3 text-slate-700' : 'text-red-900'}`}>
+    <strong className="flex flex-wrap items-center gap-1.5"><MessageSquareWarning size={14}/> {rejection.by} asked for changes · {rejection.mode} · {formatDate(rejection.at)}{rejection.ticket ? ` · ${rejection.ticket}` : ''}</strong>
+    <p className="mt-1">“{rejection.reason}”</p>
+    <span className="mt-1 block text-[10px] opacity-80">Recorded by {rejection.recordedBy}</span>
+    {rejection.resubmitted && <div className="mt-2 border-t border-slate-200 pt-2">
+      <strong className="flex items-center gap-1.5 text-teal-800"><Send size={13}/> Re-submitted by {rejection.resubmitted.by}, {formatDate(rejection.resubmitted.at)}</strong>
+      <p className="mt-1">{rejection.resubmitted.note}</p>
+      <div className="mt-1"><FileList value={rejection.resubmitted.files}/></div>
+    </div>}
   </div>
 }

@@ -188,6 +188,16 @@ export class ApiArchitectureService {
     await request('POST', project(journeyId, `checkpoints/${checkpoint}/customer-approval/`), input)
   }
 
+  async recordCustomerRejection(journeyId: string, checkpoint: CheckpointId, input: { at: string; mode: ApprovalMode; reason: string }, actor: User) {
+    void actor
+    await request('POST', project(journeyId, `checkpoints/${checkpoint}/customer-rejection/`), input)
+  }
+
+  async resubmitToCustomer(journeyId: string, checkpoint: CheckpointId, input: { note: string; files: string }, actor: User) {
+    void actor
+    await request('POST', project(journeyId, `checkpoints/${checkpoint}/resubmit/`), input)
+  }
+
   async requestSignOff(journeyId: string, checkpoint: CheckpointId, note: string, actor: User) {
     void actor
     await request('POST', project(journeyId, `checkpoints/${checkpoint}/request/`), { note })

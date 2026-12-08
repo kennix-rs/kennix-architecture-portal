@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createInitialState, previewUsers, SALES_DEMO_JOURNEYS } from '../data/fixtures'
 import { CHECKLIST, CHECKLIST_ITEMS, formatDateAnswer, isoDate, requirementsMissing } from '../lib/checklist'
 import {
-  canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, paymentSummary, PHASES, quotationVariance, signOffBy, stageLabel, STEPS, visibleWork,
+  canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, openRejection, paymentSummary, PHASES, quotationVariance, rejectedCases, signOffBy, stageLabel, STEPS, visibleWork,
 } from '../lib/rules'
 import { ArchitectureError, LocalArchitectureService, STORAGE_KEY } from '../services/architectureService'
 import type { Project } from '../types'
@@ -216,6 +216,39 @@ describe('approval checkpoints', () => {
     expect(approved.activities[0]).toMatchObject({ type: 'Checkpoint complete' })
     // Stage 7 (structural & MEP) is open for the architect straight away.
     await service.saveStep('KX-2026-000171', 's7a', { engineer: 'Sharma Structural' }, farhan)
+  })
+
+  it('makes a customer’s request for changes a rejected case until the revised version is re-submitted (CRM corrections 2, items 14 and 15)', async () => {
+    const state = createInitialState()
+    const p = state.projects.find(item => item.journeyId === 'KX-2026-000171')!
+    p.checkpoints.cp1 = { returns: [] }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    await refused(service.resubmitToCustomer('KX-2026-000171', 'cp1', { note: 'x', files: 'x' }, farhan), /hasn’t asked for changes/)
+    await refused(service.recordCustomerRejection('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'Video call', reason: '' }, farhan), /Say what the customer wants changed/)
+    await service.recordCustomerRejection('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'Video call', reason: 'Bigger kitchen, smaller study' }, farhan)
+    const rejected = await project('KX-2026-000171')
+    expect(openRejection(rejected.checkpoints.cp1)).toMatchObject({ reason: 'Bigger kitchen, smaller study', by: 'Ankit Mittal' })
+    expect(rejected.activities[0]).toMatchObject({ type: 'Customer asked for changes' })
+    // On Home, in Approvals and in the banner for the architect (Farhan) and the Head; not for Nikhil.
+    const cases = rejectedCases([rejected], farhan, new Date('2026-11-16T10:00:00+05:30'))
+    expect(cases).toHaveLength(1)
+    expect(cases[0]).toMatchObject({ checkpoint: 'cp1', overdue: true })
+    expect(rejectedCases([rejected], leena)).toHaveLength(1)
+    expect(rejectedCases([rejected], nikhil)).toHaveLength(0)
+    await refused(service.recordCustomerApproval('KX-2026-000171', 'cp1', { at: '2026-11-15T07:00:00.000Z', mode: 'In person', notes: '' }, farhan), /re-submit the revised version first/)
+    await refused(service.recordCustomerRejection('KX-2026-000171', 'cp1', { at: '2026-11-15T06:00:00.000Z', mode: 'Email', reason: 'Again please' }, farhan), /already recorded/)
+    try {
+      await service.resubmitToCustomer('KX-2026-000171', 'cp1', { note: '', files: '' }, farhan)
+      throw new Error('expected a refusal')
+    } catch (error) {
+      expect((error as ArchitectureError).missing).toEqual(['The revised drawings or documents', 'What changed, for the customer (at least 10 characters)'])
+    }
+    await service.resubmitToCustomer('KX-2026-000171', 'cp1', { note: 'Kitchen now 14 × 12 ft', files: 'Plan rev 4.pdf' }, farhan)
+    const revised = await project('KX-2026-000171')
+    expect(openRejection(revised.checkpoints.cp1)).toBeNull()
+    expect(rejectedCases([revised], farhan)).toHaveLength(0)
+    await service.recordCustomerApproval('KX-2026-000171', 'cp1', { at: '2026-11-15T09:00:00.000Z', mode: 'WhatsApp', notes: 'Rev 4' }, farhan)
+    expect(currentPhase(await project('KX-2026-000171'))!.id).toBe('p7')
   })
 })
 

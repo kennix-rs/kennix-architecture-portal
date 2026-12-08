@@ -7,7 +7,7 @@
 import { CHECKLIST_ITEMS, requirementsMissing } from './checklist'
 import { formatINR, now, parseAmount } from './utils'
 import type {
-  ArchitectureState, CheckpointId, CheckpointRecord, Estimate, PackageType, PhaseId, Project, StepId, User,
+  ArchitectureState, CheckpointId, CheckpointRecord, CustomerRejection, Estimate, PackageType, PhaseId, Project, StepId, User,
 } from '../types'
 
 // --- Phases --------------------------------------------------------------------------------------
@@ -342,6 +342,34 @@ export function canSignOff(user: User, project: Project, checkpoint: CheckpointI
   if (user.role === 'architect' || user.id === project.architectId) return false
   if (!visibleOwnerIds(user, users).has(project.architectId)) return false
   return signOffBy(project, checkpoint, users) === 'head' ? user.role === 'head' : true
+}
+
+/** Reminders for a rejected case go out every this many working hours (the backend sends them). */
+export const REJECTION_REMINDER_HOURS = 3
+
+/** The customer's request for changes the architect hasn't re-submitted yet. */
+export function openRejection(record: CheckpointRecord | undefined): CustomerRejection | null {
+  const last = record?.rejections?.at(-1)
+  return last && !last.resubmitted ? last : null
+}
+
+export interface RejectedCase { project: Project; checkpoint: CheckpointId; rejection: CustomerRejection; hours: number; overdue: boolean }
+
+/**
+ * Rejected cases (CRM corrections 2, item 15): checkpoints where the customer asked for changes and the
+ * revised version isn't re-submitted yet, oldest first. An architect sees their own; a Team Lead or the
+ * Head sees every one they can see. Overdue once open longer than the reminder interval.
+ */
+export function rejectedCases(projects: Project[], user: User, at = now()): RejectedCase[] {
+  return projects.flatMap(project => {
+    if (project.handedOver) return []
+    if (user.role === 'architect' && project.architectId !== user.id) return []
+    const checkpoint = currentPhase(project)?.checkpoint
+    const rejection = checkpoint ? openRejection(project.checkpoints[checkpoint]) : null
+    if (!checkpoint || !rejection) return []
+    const hours = Math.max(0, Math.floor((at.getTime() - new Date(rejection.at).getTime()) / 3_600_000))
+    return [{ project, checkpoint, rejection, hours, overdue: hours >= REJECTION_REMINDER_HOURS }]
+  }).sort((a, b) => a.rejection.at.localeCompare(b.rejection.at))
 }
 
 export function awaitingSignOff(project: Project) {

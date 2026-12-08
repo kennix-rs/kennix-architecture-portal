@@ -6,7 +6,7 @@
 import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
-  signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
+  openRejection, signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
 import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
@@ -228,6 +228,7 @@ export class LocalArchitectureService {
       const record = this.checkpointAt(project, checkpoint)
       if (!needsCustomerApproval(checkpoint)) throw new ArchitectureError('This checkpoint is signed off inside KENNIX only')
       if (record.requested) throw new ArchitectureError('Sign-off is already requested')
+      if (openRejection(record)) throw new ArchitectureError('The customer asked for changes: re-submit the revised version first')
       if (!input.at || Number.isNaN(new Date(input.at).getTime())) throw new ArchitectureError('Choose when the customer approved')
       if (new Date(input.at) > now()) throw new ArchitectureError('The approval date can’t be in the future')
       record.customerApproval = { at: input.at, mode: input.mode, notes: input.notes.trim(), recordedBy: actor.name }
@@ -238,6 +239,40 @@ export class LocalArchitectureService {
         record.signedOff = { at: now().toISOString(), by: actor.name, note: '', byCustomer: true }
         this.log(project, actor, 'Checkpoint complete', `${phase.label}: ${phase.title}. The customer approved it, so the next stage is open.`)
       }
+    })
+  }
+
+  /** The customer asked for changes instead of approving (CRM corrections 2, item 14). */
+  async recordCustomerRejection(journeyId: string, checkpoint: CheckpointId, input: { at: string; mode: ApprovalMode; reason: string }, actor: User) {
+    this.change(state => {
+      const project = this.project(state, journeyId, actor)
+      const record = this.checkpointAt(project, checkpoint)
+      if (!needsCustomerApproval(checkpoint)) throw new ArchitectureError('This checkpoint is signed off inside KENNIX only')
+      if (record.customerApproval) throw new ArchitectureError('The customer has already approved this')
+      if (openRejection(record)) throw new ArchitectureError('The customer’s request for changes is already recorded: re-submit the revised version')
+      if (!input.at || Number.isNaN(new Date(input.at).getTime())) throw new ArchitectureError('Choose when the customer asked for changes')
+      if (new Date(input.at) > now()) throw new ArchitectureError('The date can’t be in the future')
+      if (input.reason.trim().length < 5) throw new ArchitectureError('Say what the customer wants changed')
+      record.rejections = [...(record.rejections ?? []), { at: input.at, mode: input.mode, reason: input.reason.trim(), by: project.customer.name, recordedBy: actor.name, reminders: [now().toISOString()] }]
+      delete record.requested
+      this.log(project, actor, 'Customer asked for changes', `${PHASES.find(item => item.checkpoint === checkpoint)!.label}: ${input.reason.trim()}`)
+    })
+  }
+
+  /** The architect sends the revised version back to the customer for approval. */
+  async resubmitToCustomer(journeyId: string, checkpoint: CheckpointId, input: { note: string; files: string }, actor: User) {
+    this.change(state => {
+      const project = this.project(state, journeyId, actor)
+      const record = this.checkpointAt(project, checkpoint)
+      const rejection = openRejection(record)
+      if (!rejection) throw new ArchitectureError('The customer hasn’t asked for changes on this')
+      const missing = [
+        ...(input.files.trim() ? [] : ['The revised drawings or documents']),
+        ...(input.note.trim().length >= 10 ? [] : ['What changed, for the customer (at least 10 characters)']),
+      ]
+      if (missing.length) throw new ArchitectureError('Not ready to re-submit yet', missing)
+      rejection.resubmitted = { at: now().toISOString(), by: actor.name, note: input.note.trim(), files: input.files.trim() }
+      this.log(project, actor, 'Re-submitted to the customer', `${PHASES.find(item => item.checkpoint === checkpoint)!.label}: ${input.note.trim()}`)
     })
   }
 

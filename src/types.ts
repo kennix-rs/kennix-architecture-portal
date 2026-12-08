@@ -133,8 +133,27 @@ export type ApprovalMode = 'In person' | 'Video call' | 'WhatsApp' | 'Email'
  * for sign-off; a Team Lead or the Head of Architecture (never the project's own architect) signs off
  * or sends it back.
  */
+/**
+ * The customer asked for changes instead of approving (CRM corrections 2, item 14): recorded by the
+ * architect, or by the customer in their account ("Customer Portal", with the support ticket). It is a
+ * rejected case, with reminders every 3 working hours, until the architect re-submits the revised version.
+ */
+export interface CustomerRejection {
+  at: string
+  mode: ApprovalMode | 'Customer Portal'
+  reason: string
+  /** The customer's name. */
+  by: string
+  recordedBy: string
+  ticket?: string
+  /** When the architect and their Team Lead were emailed (the first one at once). */
+  reminders?: string[]
+  resubmitted?: { at: string; by: string; note: string; files: string }
+}
+
 export interface CheckpointRecord {
-  customerApproval?: { at: string; mode: ApprovalMode; notes: string; recordedBy: string }
+  customerApproval?: { at: string; mode: ApprovalMode | 'Customer Portal'; notes: string; recordedBy: string }
+  rejections?: CustomerRejection[]
   requested?: { at: string; by: string; note: string }
   /** `byCustomer`: completed by the customer's approval, with no internal sign-off (checkpoints 1 and 3). */
   signedOff?: { at: string; by: string; note: string; byCustomer?: boolean }

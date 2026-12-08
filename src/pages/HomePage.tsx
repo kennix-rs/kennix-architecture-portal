@@ -1,10 +1,11 @@
-import { BadgeIndianRupee, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
+import { AlertTriangle, BadgeIndianRupee, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { EstimateBadge, StageBadge } from '../components/arch'
 import { Card, EmptyState, PageHeader, StatCard } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, paymentSummary, phaseOpenedAt, PIPELINE_GROUPS } from '../lib/rules'
+import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, paymentSummary, phaseOpenedAt, PIPELINE_GROUPS, REJECTION_REMINDER_HOURS, rejectedCases } from '../lib/rules'
+import { RejectedCaseRows } from '../components/RejectedCases'
 import { daysBetween, formatDate, formatINR, now } from '../lib/utils'
 
 export function HomePage() {
@@ -17,6 +18,7 @@ export function HomePage() {
     const checkpoint = awaitingSignOff(project)
     return checkpoint && (user.role === 'architect' ? project.architectId === user.id : canSignOff(user, project, checkpoint, users))
   })
+  const rejected = rejectedCases(projects, user)
   const paymentsDue = active.filter(project => currentPhase(project)?.id === 'p12')
   const handedOver = projects.filter(project => project.handedOver)
   const byGroup = PIPELINE_GROUPS.map(group => ({ group, count: active.filter(project => currentPhase(project)?.group === group).length }))
@@ -29,6 +31,15 @@ export function HomePage() {
     <PageHeader eyebrow={`${greeting}, ${user.name.split(' ')[0]}`} title={user.role === 'architect' ? 'Your design desk' : 'Architecture overview'}
       description={`${active.length} active projects · ${estimates.length} estimates · ${formatDate(now().toISOString(), false)}`}
       actions={<Link className="btn btn-primary" to="/projects"><PencilRuler size={16}/> Open projects</Link>}/>
+
+    {rejected.length > 0 && <Card className="mb-5 overflow-hidden border-red-300 ring-1 ring-red-200">
+      <div className="flex flex-wrap items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-3">
+        <AlertTriangle size={18} className="text-red-600"/>
+        <div className="flex-1"><h2 className="text-sm font-bold text-red-900">Rejected by the customer: act now</h2><p className="text-xs text-red-800">Make the changes and re-submit for approval. Reminders every {REJECTION_REMINDER_HOURS} working hours until then.</p></div>
+        <Link to="/approvals?view=rejected" className="text-xs font-bold text-red-700">All rejected cases</Link>
+      </div>
+      <RejectedCaseRows cases={rejected} ownerName={ownerName}/>
+    </Card>}
 
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <Link className="stat-link" to="/estimates?view=to-quote"><StatCard label="Quotations to upload" value={toQuote.length} detail="Interested customers for Sales" icon={<FileSpreadsheet size={20}/>} tone="gold"/></Link>
