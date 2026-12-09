@@ -1,13 +1,13 @@
-import { AlertTriangle, BadgeIndianRupee, BadgePercent, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
+import { AlertTriangle, BadgePercent, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { EstimateBadge, StageBadge } from '../components/arch'
 import { Card, EmptyState, PageHeader, StatCard } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, paymentSummary, phaseOpenedAt, PIPELINE_GROUPS, REJECTION_REMINDER_HOURS, rejectedCases } from '../lib/rules'
+import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, phaseOpenedAt, PIPELINE_GROUPS, REJECTION_REMINDER_HOURS, rejectedCases } from '../lib/rules'
 import { RejectedCaseRows } from '../components/RejectedCases'
 import { canDecideDiscount, describeDiscount } from '../lib/pricing'
-import { daysBetween, formatDate, formatINR, now } from '../lib/utils'
+import { daysBetween, formatDate, now } from '../lib/utils'
 
 export function HomePage() {
   const { user } = useAuth()
@@ -56,7 +56,7 @@ export function HomePage() {
       <Link className="stat-link" to="/estimates?view=to-quote"><StatCard label="Quotations to upload" value={toQuote.length} detail="Interested customers for Sales" icon={<FileSpreadsheet size={20}/>} tone="gold"/></Link>
       <Link className="stat-link" to="/projects"><StatCard label="Active projects" value={active.length} detail="From handover to PM handover" icon={<PencilRuler size={20}/>} tone="teal"/></Link>
       <Link className="stat-link" to="/approvals"><StatCard label={user.role === 'architect' ? 'Waiting for sign-off' : 'To sign off'} value={awaiting.length} detail="Approval checkpoints" icon={<ClipboardCheck size={20}/>} tone="navy"/></Link>
-      <Link className="stat-link" to="/projects?phase=p12"><StatCard label="Initial payment due" value={paymentsDue.length} detail={paymentsDue.length ? `${formatINR(paymentsDue.reduce((total, project) => total + paymentSummary(project).balance, 0))} to collect` : '20% after the agreement'} icon={<BadgeIndianRupee size={20}/>} tone="red"/></Link>
+      <Link className="stat-link" to="/projects?phase=p12"><StatCard label="Initial payment with Finance" value={paymentsDue.length} detail={paymentsDue.length ? 'Stage 13 opens once Finance confirms' : '20% after the agreement'} icon={<BadgePercent size={20}/>} tone="red"/></Link>
       <Link className="stat-link" to="/projects?view=handed-over"><StatCard label="Handed over to PM" value={handedOver.length} detail="Read-only here" icon={<Handshake size={20}/>} tone="teal"/></Link>
     </div>
 

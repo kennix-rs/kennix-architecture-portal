@@ -193,10 +193,11 @@ export interface Discussion {
 }
 
 /** Stage 12: money received towards the 20% initial payment (recorded with Finance & Accounts). */
+/** A payment towards the 20%, recorded by Finance. The API sends no amount or reference (CRM corrections 2: money is Finance's). */
 export interface Payment {
   id: string
-  amount: number
-  reference: string
+  amount?: number
+  reference?: string
   paidAt: string
   recordedBy: string
 }
@@ -225,6 +226,8 @@ export interface Project {
   checkpoints: Partial<Record<CheckpointId, CheckpointRecord>>
   discussions: Discussion[]
   payments: Payment[]
+  /** Finance has confirmed the full 20% initial payment (stage 12). */
+  initialPaid?: boolean
   /** Set by stage 14: the project now belongs to the Project Management team and is read-only here. */
   handedOver?: { at: string; projectManager: string; by: string }
   comments: Comment[]

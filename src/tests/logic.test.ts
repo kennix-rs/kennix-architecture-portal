@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createInitialState, previewUsers, SALES_DEMO_JOURNEYS } from '../data/fixtures'
 import { CHECKLIST, CHECKLIST_ITEMS, formatDateAnswer, isoDate, requirementsMissing } from '../lib/checklist'
 import {
-  canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, openRejection, paymentSummary, PHASES, quotationVariance, rejectedCases, signOffBy, stageLabel, STEPS, visibleWork,
+  canSignOff, currentPhase, customerApprovalCompletes, estimateStatus, openRejection, paymentSummary, PHASES, quotationVariance, readinessChecks, rejectedCases, signOffBy, stageLabel, stepMissing, STEPS, visibleWork,
 } from '../lib/rules'
 import { canDecideDiscount, priceOf } from '../lib/pricing'
 import { ArchitectureError, LocalArchitectureService, STORAGE_KEY } from '../services/architectureService'
@@ -260,11 +260,16 @@ describe('initial payment (stage 12)', () => {
     const summary = paymentSummary(kavita)
     expect(summary).toMatchObject({ quotation: 2_31_00_000, due: 46_20_000, frozen: 23_10_000, construction: 23_10_000, token: 2_00_000, paid: 20_00_000, balance: 24_20_000 })
     expect(summary.frozenPaid).toBe(22_00_000)
-    await refused(service.recordPayment('KX-2026-000152', { amount: 30_00_000, reference: 'X', paidAt: '2026-11-15T06:00:00.000Z' }, nikhil), /more than/)
-    await service.recordPayment('KX-2026-000152', { amount: 24_20_000, reference: 'NEFT-1', paidAt: '2026-11-15T06:00:00.000Z' }, nikhil)
+    // Finance collects and confirms it (CRM corrections 2): the architect only sees that it is with Finance.
+    expect(stepMissing(kavita, 's12', {})).toEqual(['Finance to confirm the customer’s 20% initial payment'])
+    expect(readinessChecks(kavita).find(check => check.label.startsWith('20%'))!.ok).toBe(false)
+    await refused(service.completeStep('KX-2026-000152', 's12', {}, nikhil), /Finance/)
+    await service.previewFinance('KX-2026-000152', nikhil)
     const paid: Project = await project('KX-2026-000152')
     expect(paymentSummary(paid).balance).toBe(0)
+    expect(paid.steps.s12?.completedBy).toBe('Rohini Iyer (Finance, preview)')
     expect(currentPhase(paid)!.id).toBe('p13')
+    expect(readinessChecks(paid).find(check => check.label.startsWith('20%'))!.ok).toBe(true)
   })
 })
 

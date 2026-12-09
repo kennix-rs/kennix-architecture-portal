@@ -5,7 +5,7 @@
  * a stage opens once everything before it is done, and a done stage is frozen.
  */
 import { CHECKLIST_ITEMS, requirementsMissing } from './checklist'
-import { formatINR, now, parseAmount } from './utils'
+import { now, parseAmount } from './utils'
 import type {
   ArchitectureState, CheckpointId, CheckpointRecord, CustomerRejection, Estimate, PackageType, PhaseId, Project, StepId, User,
 } from '../types'
@@ -269,10 +269,7 @@ export function stepMissing(project: Project, step: StepId, data: Record<string,
     const missing = project.discussions.length ? [] : ['At least one discussion with the customer']
     return [...missing, ...fieldsMissing(stepById(step).fields, data)]
   }
-  if (step === 's12') {
-    const balance = paymentSummary(project).balance
-    return balance > 0 ? [`${formatINR(balance)} still to collect`] : []
-  }
+  if (step === 's12') return isStepDone(project, 's12') ? [] : ['Finance to confirm the customer’s 20% initial payment']
   return fieldsMissing(stepById(step).fields, data)
 }
 
@@ -320,7 +317,7 @@ export function checkpointMissing(project: Project, checkpoint: CheckpointId) {
 export function readinessChecks(project: Project) {
   return [
     { label: 'Tri-party agreement signed', ok: isStepDone(project, 's11') },
-    { label: '20% initial payment received', ok: paymentSummary(project).balance === 0 },
+    { label: '20% initial payment received (confirmed by Finance)', ok: isStepDone(project, 's12') },
     { label: 'Building plan approved', ok: !!project.steps.s13?.data.permit && isStepDone(project, 's13') },
     { label: 'GFC drawings issued', ok: !!project.steps.s13?.data.gfc && isStepDone(project, 's13') },
   ]
@@ -408,7 +405,7 @@ export function paymentSummary(project: Project) {
   const frozen = Math.round(quotation * 0.1)
   const construction = due - frozen
   const token = project.handover.token.amount
-  const paid = project.payments.reduce((total, payment) => total + payment.amount, 0)
+  const paid = project.payments.reduce((total, payment) => total + (payment.amount ?? 0), 0)
   const received = token + paid
   const frozenPaid = Math.min(frozen, received)
   const constructionPaid = Math.min(construction, Math.max(0, received - frozen))

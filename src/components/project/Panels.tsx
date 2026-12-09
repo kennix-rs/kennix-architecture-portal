@@ -1,14 +1,14 @@
-import { BadgeIndianRupee, BellRing, CheckCircle2, CircleAlert, MessageSquarePlus, MessageSquareWarning, Send, ShieldCheck, Undo2, XCircle } from 'lucide-react'
+import { BadgePercent, BellRing, CheckCircle2, CircleAlert, MessageSquarePlus, MessageSquareWarning, Send, ShieldCheck, Undo2, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import {
-  canSignOff, CHECKPOINT_RULES, checkpointMissing, customerApprovalCompletes, needsCustomerApproval, openRejection, paymentSummary, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, REJECTION_REMINDER_HOURS, signOffBy,
+  canSignOff, CHECKPOINT_RULES, checkpointMissing, customerApprovalCompletes, isStepDone, needsCustomerApproval, openRejection, quotationVariance, QUOTATION_TOLERANCE, readinessChecks, REJECTION_REMINDER_HOURS, signOffBy,
 } from '../../lib/rules'
-import { formatDate, formatINR, fromLocalInput, now, parseAmount, toLocalInput } from '../../lib/utils'
-import { architectureService } from '../../services/architectureService'
+import { formatDate, formatINR, fromLocalInput, now, toLocalInput } from '../../lib/utils'
+import { architectureService, DATA_MODE } from '../../services/architectureService'
 import type { ApprovalMode, CheckpointId, CustomerRejection, Discussion, Project } from '../../types'
-import { ChoiceGroup, Fact, Missing } from '../arch'
+import { ChoiceGroup, Missing } from '../arch'
 import { FileList, FileUpload } from '../files'
 import { Badge, Button, Field } from '../ui'
 
@@ -48,38 +48,26 @@ export function DiscussionPanel({ project, readOnly }: { project: Project; readO
   </div>
 }
 
-/** Stage 12: 20% of the final quotation, split 10% frozen and 10% construction; the token counts towards it. */
-export function PaymentPanel({ project, readOnly }: { project: Project; readOnly: boolean }) {
+/**
+ * Stage 12 is Finance's (CRM corrections 2): Finance collects the 20% initial payment (10% frozen, 10% construction,
+ * the token counted), confirms it in the Finance portal and that completes the stage. The team sees only whether it
+ * is confirmed, never an amount.
+ */
+export function PaymentPanel({ project }: { project: Project; readOnly: boolean }) {
   const { user } = useAuth()
   const { run } = useData()
-  const summary = paymentSummary(project)
-  const [amount, setAmount] = useState(summary.balance ? String(summary.balance) : '')
-  const [reference, setReference] = useState('')
-  const [paidAt, setPaidAt] = useState('')
   if (!user) return null
-  return <div className="space-y-4">
-    <dl className="grid gap-4 sm:grid-cols-3">
-      <Fact label="Final quotation" value={formatINR(summary.quotation)}/>
-      <Fact label="Initial payment (20%)" value={formatINR(summary.due)}/>
-      <Fact label="Still to collect" value={<span className={summary.balance ? 'text-red-700' : 'text-green-700'}>{formatINR(summary.balance)}</span>}/>
-    </dl>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-lg border border-slate-200 p-3 text-xs"><strong className="block text-slate-800">10% frozen amount · {formatINR(summary.frozen)}</strong><span className="mt-1 block text-slate-500">Received {formatINR(summary.frozenPaid)}</span></div>
-      <div className="rounded-lg border border-slate-200 p-3 text-xs"><strong className="block text-slate-800">10% construction process · {formatINR(summary.construction)}</strong><span className="mt-1 block text-slate-500">Received {formatINR(summary.constructionPaid)}</span></div>
+  const done = isStepDone(project, 's12')
+  const confirmed = project.steps.s12
+  return <div className="space-y-3" role="status">
+    <div className={`rounded-lg border p-3 text-xs ${done ? 'border-green-200 bg-green-50/60 text-green-900' : 'border-violet-200 bg-violet-50/50 text-violet-950'}`}>
+      <strong className="flex items-center gap-1.5">{done ? <CheckCircle2 size={14}/> : <BadgePercent size={14}/>} {done ? 'Finance confirmed the 20% initial payment' : 'With Finance: the customer’s 20% initial payment'}</strong>
+      <span className="mt-1 block">{done && confirmed?.completedAt ? `${confirmed.completedBy} · ${formatDate(confirmed.completedAt, false)}. Stage 13 is open.` : 'Finance requested it when the tri-party agreement was signed (stage 11), collects it and confirms it in the Finance portal. Stage 13 opens once they do.'}</span>
     </div>
-    <div className="overflow-hidden rounded-lg border border-slate-200 text-xs">
-      <div className="flex justify-between gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2"><span>Token paid to Sales ({project.handover.token.reference}, {formatDate(project.handover.token.paidAt, false)})</span><strong className="whitespace-nowrap">{formatINR(summary.token)}</strong></div>
-      {project.payments.map(payment => <div key={payment.id} className="flex justify-between gap-3 border-b border-slate-100 px-3 py-2 last:border-0"><span>{payment.reference} · {formatDate(payment.paidAt, false)} · {payment.recordedBy}</span><strong className="whitespace-nowrap">{formatINR(payment.amount)}</strong></div>)}
-    </div>
-    <p className="text-[11px] text-slate-500">The token counts towards the 20% and is applied to the frozen amount first. Stage 12 is done when the full 20% is received.</p>
-    {!readOnly && summary.balance > 0 && <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-      <span className="block text-xs font-semibold text-slate-700">Record a payment received by Finance & Accounts</span>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Amount (₹)" required hint={parseAmount(amount) ? formatINR(parseAmount(amount)) : undefined}><input inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)}/></Field>
-        <Field label="Payment reference" required><input value={reference} onChange={event => setReference(event.target.value)} placeholder="UTR or receipt number"/></Field>
-        <Field label="Received on" required><input type="date" value={paidAt ? paidAt.slice(0, 10) : ''} onChange={event => setPaidAt(event.target.value ? new Date(`${event.target.value}T12:00:00+05:30`).toISOString() : '')}/></Field>
-      </div>
-      <Button variant="gold" onClick={async () => { if (await run(() => architectureService.recordPayment(project.journeyId, { amount: parseAmount(amount), reference, paidAt }, user), 'Payment recorded')) { setReference(''); setPaidAt('') } }}><BadgeIndianRupee size={15}/> Record payment</Button>
+    <p className="text-[11px] text-slate-500">20% of the final quotation: 10% frozen amount and 10% construction process, the token counted. Amounts are with Finance: only Finance, the customer and the super admin see them.</p>
+    {!done && DATA_MODE === 'local' && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+      <span className="text-[11px] text-violet-800">Browser preview: there is no Finance team here.</span>
+      <Button variant="secondary" onClick={() => run(() => architectureService.previewFinance(project.journeyId, user), 'Finance confirmed the payment (preview)')}>Confirm as Finance (preview)</Button>
     </div>}
   </div>
 }

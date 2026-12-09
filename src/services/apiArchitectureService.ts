@@ -17,7 +17,6 @@ interface Tokens { access: string; refresh: string }
 interface ApiMembership { department: { code: string }; role: { code: string }; title: string; manager: { userId: string } | null }
 interface ApiSession { user: { id: string; email: string; name: string; initials: string }; memberships: ApiMembership[] }
 export interface QuotationInput { number: string; amount: number; fileName: string; notes: string }
-export interface PaymentInput { amount: number; reference: string; paidAt: string }
 
 /** Executive → Architect, Team Lead → Team Lead, Manager → Head of Architecture. */
 const PORTAL_ROLE: Record<string, User['role']> = { executive: 'architect', senior_executive: 'architect', team_lead: 'team_lead', manager: 'head', admin: 'head' }
@@ -186,9 +185,11 @@ export class ApiArchitectureService {
     await request('POST', project(journeyId, 'discussions/'), input)
   }
 
-  async recordPayment(journeyId: string, input: PaymentInput, actor: User) {
+  /** Finance confirms the 20% initial payment in the Finance portal (CRM corrections 2). */
+  async previewFinance(journeyId: string, actor: User) {
+    void journeyId
     void actor
-    await request('POST', project(journeyId, 'payments/'), { ...input, amount: input.amount || null })
+    throw new ArchitectureError('Finance confirms the initial payment in the Finance portal')
   }
 
   // --- Checkpoints ----------------------------------------------------------------------------

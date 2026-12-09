@@ -61,7 +61,6 @@ describe('Architecture on the backend', () => {
     await service.submitClientRequirement('KX-2026-000212', { A4: 'Self-occupation' }, actor)
     await service.uploadQuotation('KX-2026-000212', { number: 'QT-1', amount: 0, fileName: 'q.pdf', notes: '' }, actor)
     await service.completeStep('KX-2026-000178', 's3b', { consultant: 'Geo-Tech' }, actor)
-    await service.recordPayment('KX-2026-000152', { amount: 2420000, reference: 'NEFT-1', paidAt: '2026-11-15T06:00:00.000Z' }, actor)
     await service.signOff('KX-2026-000161', 'cp2', 'Right', actor)
     await service.reassign('estimate', 'KX-2026-000212', 'u-2', 'On leave', actor)
     expect(calls.map(call => `${call.method} ${call.url}`)).toEqual([
@@ -69,14 +68,13 @@ describe('Architecture on the backend', () => {
       'POST /architecture/estimates/KX-2026-000212/requirement/submit/',
       'POST /architecture/estimates/KX-2026-000212/quotation/',
       'POST /architecture/projects/KX-2026-000178/steps/s3b/complete/',
-      'POST /architecture/projects/KX-2026-000152/payments/',
       'POST /architecture/projects/KX-2026-000161/checkpoints/cp2/sign-off/',
       'POST /architecture/estimates/KX-2026-000212/reassign/',
     ])
     expect(calls[0].body).toEqual({ answers: { A4: 'Self-occupation' } })
     expect(calls[2].body).toMatchObject({ amount: null, fileName: 'q.pdf' })
     expect(calls[3].body).toEqual({ answers: { consultant: 'Geo-Tech' } })
-    expect(calls[6].body).toEqual({ architectId: 'u-2', reason: 'On leave' })
+    expect(calls[5].body).toEqual({ architectId: 'u-2', reason: 'On leave' })
   })
 
   it('shows the backend’s reason and what is missing when an action is refused', async () => {

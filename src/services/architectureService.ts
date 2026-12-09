@@ -11,13 +11,16 @@ import { canDecideDiscount, describeDiscount, discountError } from '../lib/prici
 import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, Estimate, Project, StepId, User } from '../types'
-import { ApiArchitectureService, type PaymentInput, type QuotationInput } from './apiArchitectureService'
+import { ApiArchitectureService, type QuotationInput } from './apiArchitectureService'
 import { ArchitectureError } from './errors'
 
 export const STORAGE_KEY = 'kennix.architecture.state.v2'
 
 export { ArchitectureError }
-export type { PaymentInput, QuotationInput }
+export type { QuotationInput }
+
+/** Stage 12 is Finance's (CRM corrections 2), as the backend says. */
+const FINANCE_STEP = 'Finance confirms the 20% initial payment in the Finance portal; stage 12 completes when they do'
 
 export class LocalArchitectureService {
   private read(): ArchitectureState {
@@ -171,6 +174,7 @@ export class LocalArchitectureService {
   /** Saves a stage's answers without marking it done. */
   async saveStep(journeyId: string, step: StepId, data: Record<string, string>, actor: User) {
     this.change(state => {
+      if (step === 's12') throw new ArchitectureError(FINANCE_STEP)
       const project = this.project(state, journeyId, actor)
       this.openStep(project, step)
       project.steps[step] = { ...project.steps[step], data: clean(data), savedAt: now().toISOString() }
@@ -180,6 +184,7 @@ export class LocalArchitectureService {
   /** Marks a stage done once everything it needs is there; it's frozen from then on. */
   async completeStep(journeyId: string, step: StepId, data: Record<string, string>, actor: User) {
     this.change(state => {
+      if (step === 's12') throw new ArchitectureError(FINANCE_STEP)
       const project = this.project(state, journeyId, actor)
       this.openStep(project, step)
       const answers = clean(data)
@@ -228,26 +233,21 @@ export class LocalArchitectureService {
   }
 
   /**
-   * Stage 12: money received towards the 20% (the token already counts). When the balance reaches
-   * zero, stage 12 is done.
+   * Stage 12 is Finance's: in the browser preview a stand-in confirms the rest of the 20% as Finance would in its
+   * own portal, which completes the stage. On the backend only Finance and the super admin can.
    */
-  async recordPayment(journeyId: string, input: PaymentInput, actor: User) {
+  async previewFinance(journeyId: string, actor: User) {
+    void actor
+    const finance = 'Rohini Iyer (Finance, preview)'
     this.change(state => {
-      const project = this.project(state, journeyId, actor)
+      const project = state.projects.find(item => item.journeyId === journeyId)
+      if (!project) throw new ArchitectureError('Project not found')
       this.openStep(project, 's12')
       const { balance } = paymentSummary(project)
-      if (!(input.amount > 0)) throw new ArchitectureError('Enter the amount received')
-      if (input.amount > balance) throw new ArchitectureError(`That's more than the ${formatINR(balance)} still due on the 20%`)
-      if (!input.reference.trim()) throw new ArchitectureError('Enter the payment reference (UTR or receipt number)')
-      if (!input.paidAt || Number.isNaN(new Date(input.paidAt).getTime())) throw new ArchitectureError('Choose the date the payment was received')
-      if (new Date(input.paidAt) > now()) throw new ArchitectureError('The payment date can’t be in the future')
-      project.payments.push({ id: makeId('PAY'), amount: input.amount, reference: input.reference.trim(), paidAt: input.paidAt, recordedBy: actor.name })
-      this.log(project, actor, 'Payment received', `${formatINR(input.amount)} (${input.reference.trim()}) towards the 20% initial payment.`)
-      if (paymentSummary(project).balance === 0) {
-        const at = now().toISOString()
-        project.steps.s12 = { data: {}, savedAt: at, completedAt: at, completedBy: actor.name }
-        this.log(project, actor, 'Stage done', 'Stage 12: the 20% initial payment is received in full.')
-      }
+      const at = now().toISOString()
+      if (balance > 0) project.payments.push({ id: makeId('PAY'), amount: balance, reference: 'PREVIEW', paidAt: at, recordedBy: finance })
+      project.steps.s12 = { data: {}, savedAt: at, completedAt: at, completedBy: finance }
+      this.log(project, { name: finance } as User, 'Stage done', 'Stage 12: Finance confirmed the 20% initial payment. Stage 13 (statutory approvals & GFC drawings) is open.')
     })
   }
 
