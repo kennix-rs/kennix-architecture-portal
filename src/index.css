@@ -78,3 +78,5 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .login-hint{margin-top:10px;text-align:center;font-size:11.5px;color:#6b7280}.login-hint strong{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#374151}
 .login-footer{margin-top:22px;max-width:440px;text-align:center;font-size:12px;line-height:1.6;color:rgba(255,255,255,.7)}
 .login-footer strong{font-weight:600;color:#fff}
+/* The hidden file input of FileUpload must stay 1px inside a .field (else it stretches and the page scrolls sideways). */
+.field input.sr-only{width:1px;height:1px;padding:0;border:0}

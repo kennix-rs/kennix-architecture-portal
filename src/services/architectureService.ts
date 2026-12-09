@@ -6,17 +6,21 @@
 import { CHECKLIST_ITEMS, requirementsMissing } from '../lib/checklist'
 import {
   canSignOff, checkpointMissing, currentPhase, isStepDone, isStepOpen, needsCustomerApproval, paymentSummary, PHASES, quotationMissing,
-  signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
+  openRejection, signOffBy, stepBlocker, stepById, stepMissing, visibleOwnerIds, customerApprovalCompletes } from '../lib/rules'
+import { canDecideDiscount, describeDiscount, discountError } from '../lib/pricing'
 import { createInitialState, PASSWORD, previewUsers, PROJECT_MANAGERS } from '../data/fixtures'
 import { formatINR, makeId, now } from '../lib/utils'
-import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, Estimate, Project, StepId, User } from '../types'
-import { ApiArchitectureService, type PaymentInput, type QuotationInput } from './apiArchitectureService'
+import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, Estimate, Project, StepId, User } from '../types'
+import { ApiArchitectureService, type QuotationInput } from './apiArchitectureService'
 import { ArchitectureError } from './errors'
 
 export const STORAGE_KEY = 'kennix.architecture.state.v2'
 
 export { ArchitectureError }
-export type { PaymentInput, QuotationInput }
+export type { QuotationInput }
+
+/** Stage 12 is Finance's (CRM corrections 2), as the backend says. */
+const FINANCE_STEP = 'Finance confirms the 20% initial payment in the Finance portal; stage 12 completes when they do'
 
 export class LocalArchitectureService {
   private read(): ArchitectureState {
@@ -123,6 +127,36 @@ export class LocalArchitectureService {
     })
   }
 
+  /** Ask for a package or commission discount on the price (CRM corrections 2, item 16). */
+  async requestDiscount(journeyId: string, input: { kind: Discount['kind']; type: Discount['type']; value: number; reason: string }, actor: User) {
+    this.change(state => {
+      const estimate = this.estimate(state, journeyId, actor)
+      const error = discountError(estimate, input)
+      if (error) throw new ArchitectureError(error)
+      const discount: Discount = {
+        id: makeId('DSC'), kind: input.kind, type: input.type, value: input.value, reason: input.reason.trim(), team: 'Architecture',
+        requestedById: actor.id, requestedBy: actor.name, requestedAt: now().toISOString(), status: 'Pending',
+      }
+      estimate.pricing = { discounts: [...(estimate.pricing?.discounts ?? []), discount] }
+      this.log(estimate, actor, 'Discount requested', `${discount.kind === 'package' ? 'Package' : 'Commission'} discount: ${describeDiscount(discount)}. ${discount.reason}`)
+    })
+  }
+
+  /** The architect's Team Lead or the Head approves or rejects it. */
+  async decideDiscount(journeyId: string, discountId: string, approve: boolean, note: string, actor: User) {
+    this.change(state => {
+      const estimate = this.estimate(state, journeyId, actor)
+      const discount = estimate.pricing?.discounts.find(item => item.id === discountId)
+      if (!discount) throw new ArchitectureError('Discount request not found')
+      if (discount.status !== 'Pending') throw new ArchitectureError('This discount has already been decided')
+      if (discount.requestedById === actor.id) throw new ArchitectureError('You can’t approve your own discount')
+      if (!canDecideDiscount(actor, discount, previewUsers)) throw new ArchitectureError('Only the requester’s Team Lead or Manager, or the Super Admin, can decide')
+      if (!approve && note.trim().length < 5) throw new ArchitectureError('Say why the discount is rejected')
+      Object.assign(discount, { status: approve ? 'Approved' : 'Rejected', decidedBy: actor.name, decidedAt: now().toISOString(), note: note.trim() })
+      this.log(estimate, actor, approve ? 'Discount approved' : 'Discount rejected', `${discount.kind === 'package' ? 'Package' : 'Commission'} discount: ${describeDiscount(discount)}${note.trim() ? `. ${note.trim()}` : ''}`)
+    })
+  }
+
   /** The rough quotation (actual price may vary ±20%). Sales then shares it with the customer. */
   async uploadQuotation(journeyId: string, input: QuotationInput, actor: User) {
     this.change(state => {
@@ -140,6 +174,7 @@ export class LocalArchitectureService {
   /** Saves a stage's answers without marking it done. */
   async saveStep(journeyId: string, step: StepId, data: Record<string, string>, actor: User) {
     this.change(state => {
+      if (step === 's12') throw new ArchitectureError(FINANCE_STEP)
       const project = this.project(state, journeyId, actor)
       this.openStep(project, step)
       project.steps[step] = { ...project.steps[step], data: clean(data), savedAt: now().toISOString() }
@@ -149,6 +184,7 @@ export class LocalArchitectureService {
   /** Marks a stage done once everything it needs is there; it's frozen from then on. */
   async completeStep(journeyId: string, step: StepId, data: Record<string, string>, actor: User) {
     this.change(state => {
+      if (step === 's12') throw new ArchitectureError(FINANCE_STEP)
       const project = this.project(state, journeyId, actor)
       this.openStep(project, step)
       const answers = clean(data)
@@ -197,26 +233,21 @@ export class LocalArchitectureService {
   }
 
   /**
-   * Stage 12: money received towards the 20% (the token already counts). When the balance reaches
-   * zero, stage 12 is done.
+   * Stage 12 is Finance's: in the browser preview a stand-in confirms the rest of the 20% as Finance would in its
+   * own portal, which completes the stage. On the backend only Finance and the super admin can.
    */
-  async recordPayment(journeyId: string, input: PaymentInput, actor: User) {
+  async previewFinance(journeyId: string, actor: User) {
+    void actor
+    const finance = 'Rohini Iyer (Finance, preview)'
     this.change(state => {
-      const project = this.project(state, journeyId, actor)
+      const project = state.projects.find(item => item.journeyId === journeyId)
+      if (!project) throw new ArchitectureError('Project not found')
       this.openStep(project, 's12')
       const { balance } = paymentSummary(project)
-      if (!(input.amount > 0)) throw new ArchitectureError('Enter the amount received')
-      if (input.amount > balance) throw new ArchitectureError(`That's more than the ${formatINR(balance)} still due on the 20%`)
-      if (!input.reference.trim()) throw new ArchitectureError('Enter the payment reference (UTR or receipt number)')
-      if (!input.paidAt || Number.isNaN(new Date(input.paidAt).getTime())) throw new ArchitectureError('Choose the date the payment was received')
-      if (new Date(input.paidAt) > now()) throw new ArchitectureError('The payment date can’t be in the future')
-      project.payments.push({ id: makeId('PAY'), amount: input.amount, reference: input.reference.trim(), paidAt: input.paidAt, recordedBy: actor.name })
-      this.log(project, actor, 'Payment received', `${formatINR(input.amount)} (${input.reference.trim()}) towards the 20% initial payment.`)
-      if (paymentSummary(project).balance === 0) {
-        const at = now().toISOString()
-        project.steps.s12 = { data: {}, savedAt: at, completedAt: at, completedBy: actor.name }
-        this.log(project, actor, 'Stage done', 'Stage 12: the 20% initial payment is received in full.')
-      }
+      const at = now().toISOString()
+      if (balance > 0) project.payments.push({ id: makeId('PAY'), amount: balance, reference: 'PREVIEW', paidAt: at, recordedBy: finance })
+      project.steps.s12 = { data: {}, savedAt: at, completedAt: at, completedBy: finance }
+      this.log(project, { name: finance } as User, 'Stage done', 'Stage 12: Finance confirmed the 20% initial payment. Stage 13 (statutory approvals & GFC drawings) is open.')
     })
   }
 
@@ -228,6 +259,7 @@ export class LocalArchitectureService {
       const record = this.checkpointAt(project, checkpoint)
       if (!needsCustomerApproval(checkpoint)) throw new ArchitectureError('This checkpoint is signed off inside KENNIX only')
       if (record.requested) throw new ArchitectureError('Sign-off is already requested')
+      if (openRejection(record)) throw new ArchitectureError('The customer asked for changes: re-submit the revised version first')
       if (!input.at || Number.isNaN(new Date(input.at).getTime())) throw new ArchitectureError('Choose when the customer approved')
       if (new Date(input.at) > now()) throw new ArchitectureError('The approval date can’t be in the future')
       record.customerApproval = { at: input.at, mode: input.mode, notes: input.notes.trim(), recordedBy: actor.name }
@@ -238,6 +270,40 @@ export class LocalArchitectureService {
         record.signedOff = { at: now().toISOString(), by: actor.name, note: '', byCustomer: true }
         this.log(project, actor, 'Checkpoint complete', `${phase.label}: ${phase.title}. The customer approved it, so the next stage is open.`)
       }
+    })
+  }
+
+  /** The customer asked for changes instead of approving (CRM corrections 2, item 14). */
+  async recordCustomerRejection(journeyId: string, checkpoint: CheckpointId, input: { at: string; mode: ApprovalMode; reason: string }, actor: User) {
+    this.change(state => {
+      const project = this.project(state, journeyId, actor)
+      const record = this.checkpointAt(project, checkpoint)
+      if (!needsCustomerApproval(checkpoint)) throw new ArchitectureError('This checkpoint is signed off inside KENNIX only')
+      if (record.customerApproval) throw new ArchitectureError('The customer has already approved this')
+      if (openRejection(record)) throw new ArchitectureError('The customer’s request for changes is already recorded: re-submit the revised version')
+      if (!input.at || Number.isNaN(new Date(input.at).getTime())) throw new ArchitectureError('Choose when the customer asked for changes')
+      if (new Date(input.at) > now()) throw new ArchitectureError('The date can’t be in the future')
+      if (input.reason.trim().length < 5) throw new ArchitectureError('Say what the customer wants changed')
+      record.rejections = [...(record.rejections ?? []), { at: input.at, mode: input.mode, reason: input.reason.trim(), by: project.customer.name, recordedBy: actor.name, reminders: [now().toISOString()] }]
+      delete record.requested
+      this.log(project, actor, 'Customer asked for changes', `${PHASES.find(item => item.checkpoint === checkpoint)!.label}: ${input.reason.trim()}`)
+    })
+  }
+
+  /** The architect sends the revised version back to the customer for approval. */
+  async resubmitToCustomer(journeyId: string, checkpoint: CheckpointId, input: { note: string; files: string }, actor: User) {
+    this.change(state => {
+      const project = this.project(state, journeyId, actor)
+      const record = this.checkpointAt(project, checkpoint)
+      const rejection = openRejection(record)
+      if (!rejection) throw new ArchitectureError('The customer hasn’t asked for changes on this')
+      const missing = [
+        ...(input.files.trim() ? [] : ['The revised drawings or documents']),
+        ...(input.note.trim().length >= 10 ? [] : ['What changed, for the customer (at least 10 characters)']),
+      ]
+      if (missing.length) throw new ArchitectureError('Not ready to re-submit yet', missing)
+      rejection.resubmitted = { at: now().toISOString(), by: actor.name, note: input.note.trim(), files: input.files.trim() }
+      this.log(project, actor, 'Re-submitted to the customer', `${PHASES.find(item => item.checkpoint === checkpoint)!.label}: ${input.note.trim()}`)
     })
   }
 

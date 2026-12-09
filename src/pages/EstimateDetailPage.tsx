@@ -4,6 +4,7 @@ import { Link, Navigate, useParams } from 'react-router-dom'
 import { EstimateBadge, Fact, FileName, Missing } from '../components/arch'
 import { answeredCount, ChecklistSummary } from '../components/Checklist'
 import { ReassignDialog } from '../components/ReassignDialog'
+import { PricingCard } from '../components/PricingCard'
 import { CustomerCard, SalesBriefCard } from '../components/SalesBrief'
 import { Badge, Button, Card, Field } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
@@ -97,6 +98,7 @@ export function EstimateDetailPage() {
       </div>
       <div className="space-y-5">
         <SalesBriefCard brief={estimate.sales} owner={estimate.salesOwner}/>
+        <PricingCard lead={estimate} readOnly={false}/>
         <CustomerCard customer={estimate.customer}/>
         <Card><div className="section-title"><div><h2>Activity</h2></div></div><div className="timeline p-5">{estimate.activities.map(item => <div key={item.id} className="timeline-item"><strong className="text-xs text-slate-900">{item.type}</strong><p className="mt-0.5 text-xs text-slate-600">{item.description}</p><span className="text-[10px] text-slate-400">{item.actor} · {formatDate(item.createdAt)}</span></div>)}</div></Card>
       </div>

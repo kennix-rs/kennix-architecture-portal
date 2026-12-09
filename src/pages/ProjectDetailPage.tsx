@@ -11,7 +11,7 @@ import { CustomerCard, SalesBriefCard } from '../components/SalesBrief'
 import { Badge, Button, Card, Field, Progress } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { currentPhase, finalQuotation, paymentSummary, percentDone, phaseOpenedAt } from '../lib/rules'
+import { currentPhase, finalQuotation, isStepDone, percentDone, phaseOpenedAt } from '../lib/rules'
 import { canManage, daysBetween, formatDate, formatINR } from '../lib/utils'
 import { architectureService } from '../services/architectureService'
 import type { Project } from '../types'
@@ -95,7 +95,6 @@ export function ProjectDetailPage() {
 
 function Overview({ project }: { project: Project }) {
   const h = project.handover
-  const payment = paymentSummary(project)
   const final = finalQuotation(project)
   return <div className="grid gap-5 lg:grid-cols-2">
     <div className="space-y-5">
@@ -105,8 +104,8 @@ function Overview({ project }: { project: Project }) {
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
           <Fact label="Rough quotation (±20%)" value={`${h.quotation.number} · ${formatINR(h.quotation.amount)}`}/>
           <Fact label="Attachment" value={<FileName name={h.quotation.fileName}/>}/>
-          <Fact label="Token paid" value={`${formatINR(h.token.amount)} · ${formatDate(h.token.paidAt, false)}`}/>
-          <Fact label="Payment reference" value={h.token.reference}/>
+          {/* The token's amount and reference stay with Finance and the customer (CRM corrections 2). */}
+          <Fact label="Token paid" value={formatDate(h.token.paidAt, false)}/>
           <Fact label="Handover call" value={formatDate(h.handoverCallAt)}/>
           <Fact label="Project reference" value={project.reference}/>
         </dl>
@@ -115,7 +114,7 @@ function Overview({ project }: { project: Project }) {
         <h2 className="text-sm font-bold text-slate-900">Quotation and payment</h2>
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
           <Fact label="Final quotation" value={final ? formatINR(final) : 'At stage 10'}/>
-          <Fact label="Initial payment (20%)" value={final ? `${formatINR(payment.received)} of ${formatINR(payment.due)} received` : 'At stage 12'}/>
+          <Fact label="Initial payment (20%)" value={isStepDone(project, 's12') ? 'Confirmed by Finance' : final ? 'With Finance' : 'At stage 12'}/>
         </dl>
         <div className="mt-4"><VarianceNote project={project}/></div>
       </Card>

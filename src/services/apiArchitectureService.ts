@@ -6,7 +6,7 @@
  * itself, and the token payment in Sales opens the project.
  */
 import { previewUsers } from '../data/fixtures'
-import type { ApprovalMode, ArchitectureState, CheckpointId, Discussion, StepId, User } from '../types'
+import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, StepId, User } from '../types'
 import { ArchitectureError } from './errors'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:8000/api/v1'
@@ -17,7 +17,6 @@ interface Tokens { access: string; refresh: string }
 interface ApiMembership { department: { code: string }; role: { code: string }; title: string; manager: { userId: string } | null }
 interface ApiSession { user: { id: string; email: string; name: string; initials: string }; memberships: ApiMembership[] }
 export interface QuotationInput { number: string; amount: number; fileName: string; notes: string }
-export interface PaymentInput { amount: number; reference: string; paidAt: string }
 
 /** Executive → Architect, Team Lead → Team Lead, Manager → Head of Architecture. */
 const PORTAL_ROLE: Record<string, User['role']> = { executive: 'architect', senior_executive: 'architect', team_lead: 'team_lead', manager: 'head', admin: 'head' }
@@ -144,6 +143,16 @@ export class ApiArchitectureService {
     await request('POST', estimate(journeyId, 'requirement/submit/'), { answers })
   }
 
+  async requestDiscount(journeyId: string, input: { kind: Discount['kind']; type: Discount['type']; value: number; reason: string }, actor: User) {
+    void actor
+    await request('POST', estimate(journeyId, 'discounts/'), input)
+  }
+
+  async decideDiscount(journeyId: string, discountId: string, approve: boolean, note: string, actor: User) {
+    void actor
+    await request('POST', estimate(journeyId, `discounts/${discountId}/decide/`), { approve, note })
+  }
+
   async uploadQuotation(journeyId: string, input: QuotationInput, actor: User) {
     void actor
     await request('POST', estimate(journeyId, 'quotation/'), { ...input, amount: input.amount || null })
@@ -176,9 +185,11 @@ export class ApiArchitectureService {
     await request('POST', project(journeyId, 'discussions/'), input)
   }
 
-  async recordPayment(journeyId: string, input: PaymentInput, actor: User) {
+  /** Finance confirms the 20% initial payment in the Finance portal (CRM corrections 2). */
+  async previewFinance(journeyId: string, actor: User) {
+    void journeyId
     void actor
-    await request('POST', project(journeyId, 'payments/'), { ...input, amount: input.amount || null })
+    throw new ArchitectureError('Finance confirms the initial payment in the Finance portal')
   }
 
   // --- Checkpoints ----------------------------------------------------------------------------
@@ -186,6 +197,16 @@ export class ApiArchitectureService {
   async recordCustomerApproval(journeyId: string, checkpoint: CheckpointId, input: { at: string; mode: ApprovalMode; notes: string }, actor: User) {
     void actor
     await request('POST', project(journeyId, `checkpoints/${checkpoint}/customer-approval/`), input)
+  }
+
+  async recordCustomerRejection(journeyId: string, checkpoint: CheckpointId, input: { at: string; mode: ApprovalMode; reason: string }, actor: User) {
+    void actor
+    await request('POST', project(journeyId, `checkpoints/${checkpoint}/customer-rejection/`), input)
+  }
+
+  async resubmitToCustomer(journeyId: string, checkpoint: CheckpointId, input: { note: string; files: string }, actor: User) {
+    void actor
+    await request('POST', project(journeyId, `checkpoints/${checkpoint}/resubmit/`), input)
   }
 
   async requestSignOff(journeyId: string, checkpoint: CheckpointId, note: string, actor: User) {

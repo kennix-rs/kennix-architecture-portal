@@ -5,9 +5,9 @@
  * a stage opens once everything before it is done, and a done stage is frozen.
  */
 import { CHECKLIST_ITEMS, requirementsMissing } from './checklist'
-import { formatINR, now, parseAmount } from './utils'
+import { now, parseAmount } from './utils'
 import type {
-  ArchitectureState, CheckpointId, CheckpointRecord, Estimate, PackageType, PhaseId, Project, StepId, User,
+  ArchitectureState, CheckpointId, CheckpointRecord, CustomerRejection, Estimate, PackageType, PhaseId, Project, StepId, User,
 } from '../types'
 
 // --- Phases --------------------------------------------------------------------------------------
@@ -269,10 +269,7 @@ export function stepMissing(project: Project, step: StepId, data: Record<string,
     const missing = project.discussions.length ? [] : ['At least one discussion with the customer']
     return [...missing, ...fieldsMissing(stepById(step).fields, data)]
   }
-  if (step === 's12') {
-    const balance = paymentSummary(project).balance
-    return balance > 0 ? [`${formatINR(balance)} still to collect`] : []
-  }
+  if (step === 's12') return isStepDone(project, 's12') ? [] : ['Finance to confirm the customer’s 20% initial payment']
   return fieldsMissing(stepById(step).fields, data)
 }
 
@@ -320,7 +317,7 @@ export function checkpointMissing(project: Project, checkpoint: CheckpointId) {
 export function readinessChecks(project: Project) {
   return [
     { label: 'Tri-party agreement signed', ok: isStepDone(project, 's11') },
-    { label: '20% initial payment received', ok: paymentSummary(project).balance === 0 },
+    { label: '20% initial payment received (confirmed by Finance)', ok: isStepDone(project, 's12') },
     { label: 'Building plan approved', ok: !!project.steps.s13?.data.permit && isStepDone(project, 's13') },
     { label: 'GFC drawings issued', ok: !!project.steps.s13?.data.gfc && isStepDone(project, 's13') },
   ]
@@ -342,6 +339,34 @@ export function canSignOff(user: User, project: Project, checkpoint: CheckpointI
   if (user.role === 'architect' || user.id === project.architectId) return false
   if (!visibleOwnerIds(user, users).has(project.architectId)) return false
   return signOffBy(project, checkpoint, users) === 'head' ? user.role === 'head' : true
+}
+
+/** Reminders for a rejected case go out every this many working hours (the backend sends them). */
+export const REJECTION_REMINDER_HOURS = 3
+
+/** The customer's request for changes the architect hasn't re-submitted yet. */
+export function openRejection(record: CheckpointRecord | undefined): CustomerRejection | null {
+  const last = record?.rejections?.at(-1)
+  return last && !last.resubmitted ? last : null
+}
+
+export interface RejectedCase { project: Project; checkpoint: CheckpointId; rejection: CustomerRejection; hours: number; overdue: boolean }
+
+/**
+ * Rejected cases (CRM corrections 2, item 15): checkpoints where the customer asked for changes and the
+ * revised version isn't re-submitted yet, oldest first. An architect sees their own; a Team Lead or the
+ * Head sees every one they can see. Overdue once open longer than the reminder interval.
+ */
+export function rejectedCases(projects: Project[], user: User, at = now()): RejectedCase[] {
+  return projects.flatMap(project => {
+    if (project.handedOver) return []
+    if (user.role === 'architect' && project.architectId !== user.id) return []
+    const checkpoint = currentPhase(project)?.checkpoint
+    const rejection = checkpoint ? openRejection(project.checkpoints[checkpoint]) : null
+    if (!checkpoint || !rejection) return []
+    const hours = Math.max(0, Math.floor((at.getTime() - new Date(rejection.at).getTime()) / 3_600_000))
+    return [{ project, checkpoint, rejection, hours, overdue: hours >= REJECTION_REMINDER_HOURS }]
+  }).sort((a, b) => a.rejection.at.localeCompare(b.rejection.at))
 }
 
 export function awaitingSignOff(project: Project) {
@@ -380,7 +405,7 @@ export function paymentSummary(project: Project) {
   const frozen = Math.round(quotation * 0.1)
   const construction = due - frozen
   const token = project.handover.token.amount
-  const paid = project.payments.reduce((total, payment) => total + payment.amount, 0)
+  const paid = project.payments.reduce((total, payment) => total + (payment.amount ?? 0), 0)
   const received = token + paid
   const frozenPaid = Math.min(frozen, received)
   const constructionPaid = Math.min(construction, Math.max(0, received - frozen))

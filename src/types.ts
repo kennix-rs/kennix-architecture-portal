@@ -81,6 +81,27 @@ export interface RoughQuotation {
   uploadedAt: string
 }
 
+/**
+ * A discount on the project price (CRM corrections 2, item 16): on the package (a percentage or an
+ * amount) or on KENNIX's 9.2% commission (a percentage). One record with Sales; it applies once the
+ * requester's Team Lead (or the Head), or the Super Admin, approves it.
+ */
+export interface Discount {
+  id: string
+  kind: 'package' | 'commission'
+  type: 'percent' | 'amount'
+  value: number
+  reason: string
+  team: 'Sales' | 'Architecture'
+  requestedById: string
+  requestedBy: string
+  requestedAt: string
+  status: 'Pending' | 'Approved' | 'Rejected'
+  decidedBy?: string
+  decidedAt?: string
+  note?: string
+}
+
 export interface Estimate {
   journeyId: string
   /** Sales handoff reference, KX-SH-<year>-<number>. */
@@ -91,6 +112,8 @@ export interface Estimate {
   interestedAt: string
   customer: Customer
   sales: SalesBrief
+  /** Discount requests (from Sales and the architect) and decisions; the price is worked out from the package. */
+  pricing?: { discounts: Discount[] }
   /**
    * The call with the customer, the architect and Sales that takes the requirements. It is done when
    * the architect submits the Client Requirement form (`done` is when and by whom).
@@ -133,8 +156,27 @@ export type ApprovalMode = 'In person' | 'Video call' | 'WhatsApp' | 'Email'
  * for sign-off; a Team Lead or the Head of Architecture (never the project's own architect) signs off
  * or sends it back.
  */
+/**
+ * The customer asked for changes instead of approving (CRM corrections 2, item 14): recorded by the
+ * architect, or by the customer in their account ("Customer Portal", with the support ticket). It is a
+ * rejected case, with reminders every 3 working hours, until the architect re-submits the revised version.
+ */
+export interface CustomerRejection {
+  at: string
+  mode: ApprovalMode | 'Customer Portal'
+  reason: string
+  /** The customer's name. */
+  by: string
+  recordedBy: string
+  ticket?: string
+  /** When the architect and their Team Lead were emailed (the first one at once). */
+  reminders?: string[]
+  resubmitted?: { at: string; by: string; note: string; files: string }
+}
+
 export interface CheckpointRecord {
-  customerApproval?: { at: string; mode: ApprovalMode; notes: string; recordedBy: string }
+  customerApproval?: { at: string; mode: ApprovalMode | 'Customer Portal'; notes: string; recordedBy: string }
+  rejections?: CustomerRejection[]
   requested?: { at: string; by: string; note: string }
   /** `byCustomer`: completed by the customer's approval, with no internal sign-off (checkpoints 1 and 3). */
   signedOff?: { at: string; by: string; note: string; byCustomer?: boolean }
@@ -151,10 +193,11 @@ export interface Discussion {
 }
 
 /** Stage 12: money received towards the 20% initial payment (recorded with Finance & Accounts). */
+/** A payment towards the 20%, recorded by Finance. The API sends no amount or reference (CRM corrections 2: money is Finance's). */
 export interface Payment {
   id: string
-  amount: number
-  reference: string
+  amount?: number
+  reference?: string
   paidAt: string
   recordedBy: string
 }
@@ -183,6 +226,8 @@ export interface Project {
   checkpoints: Partial<Record<CheckpointId, CheckpointRecord>>
   discussions: Discussion[]
   payments: Payment[]
+  /** Finance has confirmed the full 20% initial payment (stage 12). */
+  initialPaid?: boolean
   /** Set by stage 14: the project now belongs to the Project Management team and is read-only here. */
   handedOver?: { at: string; projectManager: string; by: string }
   comments: Comment[]

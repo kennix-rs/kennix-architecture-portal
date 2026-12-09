@@ -5,7 +5,8 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, Button } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { awaitingSignOff, canSignOff, needsQuotation } from '../lib/rules'
+import { awaitingSignOff, canSignOff, needsQuotation, rejectedCases } from '../lib/rules'
+import { RejectedCasesBanner } from '../components/RejectedCases'
 import { canManage, roleLabel } from '../lib/utils'
 
 const primaryNav = [
@@ -32,6 +33,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     return checkpoint && (user.role === 'architect' ? project.architectId === user.id : canSignOff(user, project, checkpoint, users))
   }).length
   const toQuote = estimates.filter(needsQuotation).length
+  // Rejected cases (CRM corrections 2, item 15): a banner on every page until each is re-submitted.
+  const rejected = rejectedCases(projects, user)
   const submitSearch = (event: FormEvent) => {
     event.preventDefault()
     const query = search.trim().toLowerCase()
@@ -48,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <nav className="side-nav" aria-label="Primary navigation">
       {primaryNav.map(item => <NavLink key={item.to} to={item.to} onClick={() => setMobileOpen(false)} className={link}>
         <item.icon size={18}/><span>{item.label}</span>
+        {item.to === '/approvals' && count(rejected.length, 'bg-red-600')}
         {item.to === '/approvals' && count(approvals, 'bg-amber-500')}
         {item.to === '/estimates' && count(toQuote, 'bg-teal-600')}
       </NavLink>)}
@@ -78,6 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </DropdownMenu.Root>
         </div>
       </header>
+      <RejectedCasesBanner cases={rejected}/>
       <main className="content">{children}</main>
     </div>
   </div>

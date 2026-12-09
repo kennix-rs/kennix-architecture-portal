@@ -255,7 +255,7 @@ function buildProject(row: ProjectRow): Project {
       handoverCallAt: row.handoverCallAt,
     },
     requirements: {}, steps: {}, checkpoints: {}, discussions: [], payments: [], comments: [],
-    activities: [{ id: id('ACT'), type: 'Received from Sales', description: `Token ${row.token / 1_00_000} L received by ${row.salesOwner}; handed over to ${architect}. Handover call ${new Date(row.handoverCallAt).toLocaleDateString('en-IN')}.`, actor: row.salesOwner, createdAt: row.receivedAt }],
+    activities: [{ id: id('ACT'), type: 'Received from Sales', description: `Token received by ${row.salesOwner}; handed over to ${architect}. Handover call ${new Date(row.handoverCallAt).toLocaleDateString('en-IN')}.`, actor: row.salesOwner, createdAt: row.receivedAt }],
   }
   project.requirements = requirementsFromSales(project)
 

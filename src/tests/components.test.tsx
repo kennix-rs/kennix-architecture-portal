@@ -44,7 +44,8 @@ describe('Architecture portal', () => {
     // No comment box: a Client Requirement button opens the full checklist on its own page.
     expect(screen.queryByPlaceholderText(/Floors, rooms, style/)).not.toBeInTheDocument()
     expect(screen.getByText(/Client requirement \(sections A–I\) submitted/)).toBeInTheDocument()
-    expect(screen.getByText(/Standard · ₹2,000\/sq ft/)).toBeInTheDocument()
+    expect(screen.getByText(/Standard · ₹2,000\/sq ft · about/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Project price/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: /Client Requirement/ }))
     expect(await screen.findByRole('heading', { name: 'Client requirement' })).toBeInTheDocument()
     for (const section of CHECKLIST) expect(screen.getByRole('heading', { name: `${section.id}. ${section.title}` })).toBeInTheDocument()

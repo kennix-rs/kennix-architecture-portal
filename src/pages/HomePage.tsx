@@ -1,11 +1,13 @@
-import { BadgeIndianRupee, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
+import { AlertTriangle, BadgePercent, ChevronRight, ClipboardCheck, FileSpreadsheet, Handshake, PencilRuler } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { EstimateBadge, StageBadge } from '../components/arch'
 import { Card, EmptyState, PageHeader, StatCard } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, paymentSummary, phaseOpenedAt, PIPELINE_GROUPS } from '../lib/rules'
-import { daysBetween, formatDate, formatINR, now } from '../lib/utils'
+import { awaitingSignOff, canSignOff, currentPhase, needsQuotation, phaseOpenedAt, PIPELINE_GROUPS, REJECTION_REMINDER_HOURS, rejectedCases } from '../lib/rules'
+import { RejectedCaseRows } from '../components/RejectedCases'
+import { canDecideDiscount, describeDiscount } from '../lib/pricing'
+import { daysBetween, formatDate, now } from '../lib/utils'
 
 export function HomePage() {
   const { user } = useAuth()
@@ -17,6 +19,9 @@ export function HomePage() {
     const checkpoint = awaitingSignOff(project)
     return checkpoint && (user.role === 'architect' ? project.architectId === user.id : canSignOff(user, project, checkpoint, users))
   })
+  const rejected = rejectedCases(projects, user)
+  // Discounts this Team Lead or the Head decides (CRM corrections 2, item 16).
+  const toApprove = estimates.flatMap(estimate => (estimate.pricing?.discounts ?? []).filter(item => canDecideDiscount(user, item, users)).map(discount => ({ estimate, discount })))
   const paymentsDue = active.filter(project => currentPhase(project)?.id === 'p12')
   const handedOver = projects.filter(project => project.handedOver)
   const byGroup = PIPELINE_GROUPS.map(group => ({ group, count: active.filter(project => currentPhase(project)?.group === group).length }))
@@ -30,11 +35,28 @@ export function HomePage() {
       description={`${active.length} active projects · ${estimates.length} estimates · ${formatDate(now().toISOString(), false)}`}
       actions={<Link className="btn btn-primary" to="/projects"><PencilRuler size={16}/> Open projects</Link>}/>
 
+    {rejected.length > 0 && <Card className="mb-5 overflow-hidden border-red-300 ring-1 ring-red-200">
+      <div className="flex flex-wrap items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-3">
+        <AlertTriangle size={18} className="text-red-600"/>
+        <div className="flex-1"><h2 className="text-sm font-bold text-red-900">Rejected by the customer: act now</h2><p className="text-xs text-red-800">Make the changes and re-submit for approval. Reminders every {REJECTION_REMINDER_HOURS} working hours until then.</p></div>
+        <Link to="/approvals?view=rejected" className="text-xs font-bold text-red-700">All rejected cases</Link>
+      </div>
+      <RejectedCaseRows cases={rejected} ownerName={ownerName}/>
+    </Card>}
+
+    {toApprove.length > 0 && <Card className="mb-5 overflow-hidden border-amber-300">
+      <div className="section-title bg-amber-50"><div><h2 className="flex items-center gap-2"><BadgePercent size={16} className="text-amber-700"/> Discounts to approve</h2><p>The price shows without them until you decide</p></div></div>
+      {toApprove.map(({ estimate, discount }) => <Link key={discount.id} to={`/estimates/${estimate.journeyId}`} className="metric-row hover:bg-slate-50">
+        <div><strong className="block text-sm text-slate-900">{estimate.customer.name} · {describeDiscount(discount)}</strong><span className="mt-0.5 block text-xs text-slate-500">{discount.requestedBy}, {formatDate(discount.requestedAt)}: {discount.reason}</span></div>
+        <ChevronRight size={16} className="shrink-0 text-slate-400"/>
+      </Link>)}
+    </Card>}
+
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <Link className="stat-link" to="/estimates?view=to-quote"><StatCard label="Quotations to upload" value={toQuote.length} detail="Interested customers for Sales" icon={<FileSpreadsheet size={20}/>} tone="gold"/></Link>
       <Link className="stat-link" to="/projects"><StatCard label="Active projects" value={active.length} detail="From handover to PM handover" icon={<PencilRuler size={20}/>} tone="teal"/></Link>
       <Link className="stat-link" to="/approvals"><StatCard label={user.role === 'architect' ? 'Waiting for sign-off' : 'To sign off'} value={awaiting.length} detail="Approval checkpoints" icon={<ClipboardCheck size={20}/>} tone="navy"/></Link>
-      <Link className="stat-link" to="/projects?phase=p12"><StatCard label="Initial payment due" value={paymentsDue.length} detail={paymentsDue.length ? `${formatINR(paymentsDue.reduce((total, project) => total + paymentSummary(project).balance, 0))} to collect` : '20% after the agreement'} icon={<BadgeIndianRupee size={20}/>} tone="red"/></Link>
+      <Link className="stat-link" to="/projects?phase=p12"><StatCard label="Initial payment with Finance" value={paymentsDue.length} detail={paymentsDue.length ? 'Stage 13 opens once Finance confirms' : '20% after the agreement'} icon={<BadgePercent size={20}/>} tone="red"/></Link>
       <Link className="stat-link" to="/projects?view=handed-over"><StatCard label="Handed over to PM" value={handedOver.length} detail="Read-only here" icon={<Handshake size={20}/>} tone="teal"/></Link>
     </div>
 
