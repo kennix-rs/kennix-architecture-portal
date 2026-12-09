@@ -104,8 +104,8 @@ function Overview({ project }: { project: Project }) {
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
           <Fact label="Rough quotation (±20%)" value={`${h.quotation.number} · ${formatINR(h.quotation.amount)}`}/>
           <Fact label="Attachment" value={<FileName name={h.quotation.fileName}/>}/>
-          <Fact label="Token paid" value={`${formatINR(h.token.amount)} · ${formatDate(h.token.paidAt, false)}`}/>
-          <Fact label="Payment reference" value={h.token.reference}/>
+          {/* The token's amount and reference stay with Finance and the customer (CRM corrections 2). */}
+          <Fact label="Token paid" value={formatDate(h.token.paidAt, false)}/>
           <Fact label="Handover call" value={formatDate(h.handoverCallAt)}/>
           <Fact label="Project reference" value={project.reference}/>
         </dl>
