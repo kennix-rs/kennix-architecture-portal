@@ -7,7 +7,7 @@ React/TypeScript preview of the KENNIX Architecture portal: the stage after Sale
 
 ## Preview logins
 
-Password `Preview@123` for all. The sign-in page offers these accounts only in `npm run dev` and in the browser preview mode; a build on the live API (`VITE_DATA_MODE=api`) neither shows them nor contains the password, unless `VITE_PREVIEW_LOGINS=true`. The accounts:
+Password `Preview@123` for all. The sign-in page doesn't list them or the password; type them in. The accounts:
 
 - `nikhil.bose@kennix.in`: Architect (reports to Farhan)
 - `shreya.kulkarni@kennix.in`: Architect (reports to Farhan)

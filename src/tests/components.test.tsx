@@ -17,10 +17,12 @@ function renderAt(path: string, userId?: string) {
 beforeEach(() => localStorage.clear())
 
 describe('Architecture portal', () => {
-  it('shows the sign-in page with the Architecture preview accounts', () => {
+  it('shows an empty sign-in form with no preview accounts', () => {
     renderAt('/login')
     expect(screen.getByText('Sign in to your Kennix architecture workspace.')).toBeInTheDocument()
-    for (const user of previewUsers) expect(screen.getByText(user.name)).toBeInTheDocument()
+    for (const user of previewUsers) expect(screen.queryByText(user.name)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Preview accounts|Preview@123/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Work email/)).toHaveValue('')
   })
 
   it('shows an architect’s tiles on the home page', async () => {

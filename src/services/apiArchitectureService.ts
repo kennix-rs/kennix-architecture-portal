@@ -5,7 +5,6 @@
  * don't change. The estimate's Sales side (stage, quotation, sharing, closing) is the Sales lead
  * itself, and the token payment in Sales opens the project.
  */
-import { previewUsers } from '../data/fixtures'
 import type { ApprovalMode, ArchitectureState, CheckpointId, Discount, Discussion, StepId, User } from '../types'
 import { ArchitectureError } from './errors'
 
@@ -82,7 +81,7 @@ export class ApiArchitectureService {
 
   async listUsers(): Promise<User[]> {
     // The sign-in page lists the demo accounts before anyone is signed in.
-    if (!readTokens()) return structuredClone(previewUsers)
+    if (!readTokens()) return []
     return request<User[]>('GET', '/architecture/members/')
   }
 
